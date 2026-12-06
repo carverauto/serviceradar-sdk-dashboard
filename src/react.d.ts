@@ -160,6 +160,7 @@ export interface DashboardApi<Row = Record<string, unknown>> {
   camera?: import("./camera.js").DashboardCameraApi
   actions?: import("./live.js").DashboardActionsApi
   events?: import("./live.js").DashboardEventsApi
+  proxy?: import("./proxy.js").DashboardProxyApi
   refreshFrames?(): Promise<{refreshed: boolean; reason?: string}>
   [key: string]: unknown
 }

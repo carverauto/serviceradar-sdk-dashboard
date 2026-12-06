@@ -64,6 +64,10 @@
       "types": "./src/live.d.ts",
       "default": "./src/live.js"
     },
+    "./proxy": {
+      "types": "./src/proxy.d.ts",
+      "default": "./src/proxy.js"
+    },
     "./config": {
       "types": "./src/config.d.ts",
       "default": "./src/config.js"
