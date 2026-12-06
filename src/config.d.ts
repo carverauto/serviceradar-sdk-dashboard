@@ -50,6 +50,40 @@ export interface DashboardRendererManifestSpec {
   [key: string]: unknown
 }
 
+export type DashboardApiProxyMethod = "GET" | "POST" | "PATCH" | "DELETE"
+
+export type DashboardApiProxyParamType = "id" | "asn" | "slug" | "uuid" | "int"
+
+export type DashboardApiProxyAuthType = "bearer" | "header" | "none"
+
+export interface DashboardApiProxyAuthSpec {
+  type?: DashboardApiProxyAuthType
+  /** Header name when `type` is `"header"` (or override for `"bearer"`). */
+  header?: string
+  /** Optional value prefix (defaults to `"Bearer "` for `"bearer"`). */
+  prefix?: string
+  /** Instance setting key holding a SecretBroker credential ID. */
+  credential_setting?: string
+  /** Instance setting key holding the upstream HTTPS base URL. */
+  base_url_setting?: string
+  /** Approved built-in integration identifier (for example `"horizon"`). */
+  integration?: "horizon" | string
+}
+
+export interface DashboardApiProxyRouteSpec {
+  method: DashboardApiProxyMethod
+  path: string
+  permission: string
+  params?: Record<string, DashboardApiProxyParamType>
+}
+
+export interface DashboardApiProxySpec {
+  /** Allowed upstream DNS hostnames (required unless `auth.integration` is set). */
+  allowed_hosts?: string[]
+  auth?: DashboardApiProxyAuthSpec
+  routes: DashboardApiProxyRouteSpec[]
+}
+
 export interface DashboardManifestSpec {
   schema_version?: number
   id: string
@@ -59,6 +93,7 @@ export interface DashboardManifestSpec {
   vendor?: string
   capabilities?: string[]
   data_frames?: DashboardFrameSpec[]
+  api_proxy?: DashboardApiProxySpec
   renderer?: DashboardRendererManifestSpec
   settings_schema?: Record<string, unknown>
   /**
