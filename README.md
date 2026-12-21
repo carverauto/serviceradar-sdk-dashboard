@@ -908,7 +908,8 @@ function Terminal() {
 - `useCameraLiveBudget()` returns `{limit, source, loading}` (`source` is
   `"host"` or `"fallback"`).
 - Without the capability in the manifest the SDK makes no host call and the
-  view reports `unavailable`; a viewer the host refuses sees `unauthorized`.
+  view reports `unavailable`; a viewer the host refuses sees `unauthorized`,
+  and a camera that has been removed shows `removed`.
   On a host that predates these APIs, `useCameraSet` reports a
   `capability_denied` error and the views report `unavailable`.
 
