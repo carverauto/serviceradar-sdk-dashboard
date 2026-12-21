@@ -813,12 +813,13 @@ video surfaces; the SDK attaches a host handle to a container element per tile.
 ```js
 import {CameraGrid, cameraKey, useCameraAvailable} from "@carverauto/serviceradar-dashboard-sdk/camera"
 
-function CameraWall({cameras, selected, onSelect}) {
+function TerminalCameras({selected, onSelect}) {
   if (!useCameraAvailable()) return null
 
   return (
     <CameraGrid
-      cameras={cameras}            // [{camera_source_id, stream_profile_id, label}]
+      query="in:cameras group:T1"  // or wallId="..." or cameras={[...]}
+      pageSize={16}
       selectedKey={selected ? cameraKey(selected) : null}
       onSelect={onSelect}
       renderOverlay={(camera, stream) => <Hud camera={camera} state={stream.state} />}
@@ -827,14 +828,29 @@ function CameraWall({cameras, selected, onSelect}) {
 }
 ```
 
-- A tile opens its session when it mounts and closes it when it unmounts or
-  `enabled` turns false, so hiding an overlay releases every stream it held.
-- The host caps a dashboard at nine concurrent sessions. `CameraGrid` never
-  renders more than that; a direct tenth `open` fails with state `limited`.
+- `CameraGrid` takes its cameras from the host one page at a time (`query`, an
+  `in:cameras` SRQL query, or `wallId` for a saved wall's camera grid, with
+  `panelId` when the wall has several), or from a `cameras` list you already
+  have. It never loads more than one page, and shows Previous/Next when there
+  are more (`showPager={false}` to draw your own).
+- The grid holds live sessions only for visible tiles within the viewer's live
+  budget, which the host issues (`api.camera.budget()`). A host that issues no
+  budget allows nine live tiles, as before. `maxLive` lowers the cap further.
+- Every tile on the page renders. A tile that is off screen or over budget
+  shows the camera's poster (with `camera.snapshot.view`) or a placeholder.
+  Clicking it promotes it to live and demotes the least recently focused live
+  tile. A tile scrolled off screen keeps its session for `releaseGraceMs`
+  (30 s) before releasing it; changing page releases at once.
+- Missing cameras (the vendor stopped reporting them) are listed with
+  `lifecycle_state: "missing"` and never take a live slot. Removed cameras are
+  never returned.
+- A tile opens its session when it goes live and closes it when it unmounts or
+  stops being live, so hiding an overlay releases every stream it held.
 - Tile states: `requesting`, `connecting`, `activating` (relay still starting),
   `playing`, `suspended` (tab hidden; the host resumes on return),
-  `unauthorized` (viewer lacks camera permission), `limited`, `unavailable`
-  (package or host without the camera API), `failed`, `closed`.
+  `unauthorized` (viewer lacks camera permission), `limited` (session limit or
+  `live_budget_exhausted`), `unavailable` (package or host without the camera
+  API), `removed` (the camera was removed), `failed`, `closed`.
 - The host authorizes every relay request with the viewer's own camera
   permission; the capability only lets the package ask.
 - `useCameraStream(camera, {enabled})` returns `{ref, state, error,
@@ -842,6 +858,59 @@ function CameraWall({cameras, selected, onSelect}) {
   is the framework-free core behind it.
 - In the local harness, tiles render a generated test pattern so camera
   dashboards run without a live ServiceRadar.
+
+### Camera sets, walls, playback and posters
+
+```js
+import {CameraPlayback, CameraPoster, CameraWall, useCameraSet} from "@carverauto/serviceradar-dashboard-sdk/camera"
+
+function GateCameras() {
+  const set = useCameraSet({query: "in:cameras group:B12", pageSize: 25})
+  if (set.error) return <p>{set.error.message}</p>
+
+  return (
+    <ul>
+      {set.cameras.map((camera) => (
+        <li key={camera.camera_source_id}>
+          <CameraPoster cameraSourceId={camera.camera_source_id} style={{width: 160, height: 90}} />
+          {camera.label} {camera.lifecycle_state === "missing" && "(missing)"}
+        </li>
+      ))}
+      <button disabled={!set.hasPrev} onClick={set.prev}>Previous</button>
+      <button disabled={!set.hasNext} onClick={set.next}>Next</button>
+    </ul>
+  )
+}
+
+function Incident({cameraSourceId, start, end}) {
+  return <CameraPlayback cameraSourceId={cameraSourceId} start={start} end={end} style={{height: 360}} />
+}
+
+function Terminal() {
+  return <CameraWall wallId="terminal-1-security" style={{height: 600}} />
+}
+```
+
+- `useCameraSet({query} | {wallId, panelId?}, pageSize)` returns one page:
+  `{cameras, loading, error, pageIndex, hasNext, hasPrev, totalCount, next,
+  prev, reload}`. The host evaluates the query on the server with the
+  viewer's permissions; changing the query starts at the first page.
+- `<CameraWall wallId>` renders a saved camera wall exactly as `/cameras` does
+  (grid, paging, tours, live budget, posters). Unmounting it closes every
+  session it opened. It needs `camera.stream.view`.
+- `<CameraPlayback cameraSourceId start end>` and
+  `useCameraPlayback(cameraSourceId, {start, end})` render the host's timeline
+  player for a time range. They need `camera.recordings.view`; the host also
+  checks the viewer's recording permission.
+- `<CameraPoster cameraSourceId>` shows the camera's latest still with its
+  capture time. It needs `camera.snapshot.view`. With that capability,
+  `CameraTile` shows the poster whenever it is not playing.
+- `useCameraLiveBudget()` returns `{limit, source, loading}` (`source` is
+  `"host"` or `"fallback"`).
+- Without the capability in the manifest the SDK makes no host call and the
+  view reports `unavailable`; a viewer the host refuses sees `unauthorized`.
+  On a host that predates these APIs, `useCameraSet` reports a
+  `capability_denied` error and the views report `unavailable`.
 
 ### Actions and live events — `useDashboardActions`, `useDashboardEvents`, `useFrameRefresh`
 
