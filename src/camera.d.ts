@@ -309,6 +309,7 @@ export type CameraViewState =
   | "paused"
   | "unauthorized"
   | "unavailable"
+  | "removed"
   | "failed"
   | "closed"
 
@@ -320,6 +321,7 @@ export const CAMERA_VIEW_STATES: Readonly<{
   PAUSED: "paused"
   UNAUTHORIZED: "unauthorized"
   UNAVAILABLE: "unavailable"
+  REMOVED: "removed"
   FAILED: "failed"
   CLOSED: "closed"
 }>

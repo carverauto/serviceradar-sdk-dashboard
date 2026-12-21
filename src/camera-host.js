@@ -20,6 +20,7 @@ export const CAMERA_VIEW_STATES = Object.freeze({
   PAUSED: "paused",
   UNAUTHORIZED: "unauthorized",
   UNAVAILABLE: "unavailable",
+  REMOVED: "removed",
   FAILED: "failed",
   CLOSED: "closed",
 })
@@ -32,6 +33,7 @@ const VIEW_LABELS = {
   paused: "",
   unauthorized: "Not authorized",
   unavailable: "Not available",
+  removed: "Camera removed",
   failed: "Could not load",
   closed: "",
 }
@@ -53,6 +55,7 @@ export function cameraViewAvailable(api, method, capability) {
 function refusalState(code) {
   if (code === "capability_denied") return CAMERA_VIEW_STATES.UNAVAILABLE
   if (code === "permission_denied") return CAMERA_VIEW_STATES.UNAUTHORIZED
+  if (code === "camera_retired") return CAMERA_VIEW_STATES.REMOVED
   return CAMERA_VIEW_STATES.FAILED
 }
 

@@ -143,6 +143,23 @@ export interface DashboardBuildContext {
 
 export type DashboardAfterBuildHook = (context: DashboardBuildContext) => void | Promise<void>
 
+/** Camera API mock options for the `dashboard dev` harness. */
+export interface DashboardHarnessCameraSpec {
+  /** Size of the synthetic camera estate (default 60, at most 1000). */
+  cameras?: number
+  /** The viewer's live budget (default 16). `null` models a host without `camera.budget()`. */
+  budget?: number | null
+  /** Live sessions the viewer holds in other tabs; opens past `budget - heldElsewhere` are refused with `live_budget_exhausted`. */
+  heldElsewhere?: number
+  /** Per-renderer session cap (default: the budget, or nine without one). */
+  maxSessions?: number
+}
+
+/** Options for the `dashboard dev` harness mocks. */
+export interface DashboardHarnessSpec {
+  camera?: DashboardHarnessCameraSpec
+}
+
 export interface DashboardConfig {
   /**
    * The manifest content the SDK writes to `dist/manifest.json`. The CLI
@@ -165,6 +182,18 @@ export interface DashboardConfig {
    * The keys are display labels; the values are project-relative JSON paths.
    */
   fixtures?: Record<string, string>
+
+  /**
+   * Project-relative module whose `resolveFixture` export maps an
+   * `srql.update` query to a fixture name or replacement frames, so filter
+   * chips work offline in the dev harness.
+   */
+  fixtureResolver?: string
+
+  /**
+   * Options for the `dashboard dev` harness mocks.
+   */
+  harness?: DashboardHarnessSpec
 
   /**
    * Optional Vite overrides merged into the SDK's default Vite config.

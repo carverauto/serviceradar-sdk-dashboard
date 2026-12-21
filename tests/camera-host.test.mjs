@@ -78,21 +78,26 @@ test("without the declared capability the SDK refuses and the host loads nothing
 })
 
 test("a host refusal reported after mount becomes the view state", async () => {
-  await withDom(async (document) => {
-    const camera = fakeCameraApi()
-    const api = dashboardApi(camera, [CAMERA_RECORDINGS_VIEW_CAPABILITY])
-    const {container, root} = await mount(
-      document,
-      api,
-      React.createElement(CameraPlayback, {cameraSourceId: "cam-7", start: "2026-03-01T10:00:00Z", end: "2026-03-01T10:05:00Z"})
-    )
+  for (const [reason, state] of [
+    ["permission_denied", "unauthorized"],
+    ["camera_retired", "removed"],
+  ]) {
+    await withDom(async (document) => {
+      const camera = fakeCameraApi()
+      const api = dashboardApi(camera, [CAMERA_RECORDINGS_VIEW_CAPABILITY])
+      const {container, root} = await mount(
+        document,
+        api,
+        React.createElement(CameraPlayback, {cameraSourceId: "cam-7", start: "2026-03-01T10:00:00Z", end: "2026-03-01T10:05:00Z"})
+      )
 
-    camera.views[0].emit({state: "failed", reason: "permission_denied", message: "recordings are not permitted"})
-    await flush()
-    assert.equal(viewState(container, "playback"), "unauthorized")
-    assert.match(container.textContent, /recordings are not permitted/)
-    root.unmount()
-  })
+      camera.views[0].emit({state: "failed", reason, message: `refused: ${reason}`})
+      await flush()
+      assert.equal(viewState(container, "playback"), state, reason)
+      assert.match(container.textContent, new RegExp(`refused: ${reason}`))
+      root.unmount()
+    })
+  }
 })
 
 test("a wall is rendered by the host and closed with the package", async () => {
