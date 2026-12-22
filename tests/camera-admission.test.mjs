@@ -226,6 +226,20 @@ test("raising the limit without changing the live tiles reports that the budget 
   assert.equal(changes.at(-1).full, false)
 })
 
+test("a tile refused as limited stays a poster when a slot frees later on the page, until it is clicked", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
+  controller.report("t1", "requesting")
+  controller.report("t0", "limited")
+  controller.report("t1", "unauthorized")
+  assert.deepEqual(sorted(controller.live()), ["t1"], "t0 is not reopened on its own")
+
+  controller.promote("t0")
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1"])
+})
+
 test("promotion never admits an ineligible or off-screen tile, or exceeds a zero budget", () => {
   const {controller} = admission(1)
   controller.setTiles(tiles(3, [1]))

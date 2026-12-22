@@ -101,6 +101,8 @@ test("without an issued budget a higher renderer cap still allows only nine, and
   assert.equal(await limit({open() {}, maxSessions: 4}), 4)
   assert.equal(await limit({open() {}, maxSessions: 0}), 0)
   assert.equal(await limit({maxSessions: 64, budget: () => ({limit: "lots"})}), 9, "an invalid budget")
+  assert.equal(await limit({maxSessions: 64, budget: () => ({limit: null})}), 9, "no limit is not a zero budget")
+  assert.equal(await limit({maxSessions: 64, budget: () => ({limit: "4"})}), 9, "a numeric string is not a budget")
   assert.equal(await limit({maxSessions: 64, budget: reject}), 9, "a rejected budget")
   assert.equal(await limit({maxSessions: 0, budget: reject}), 0)
   assert.equal(await limit({maxSessions: 0, budget: () => ({limit: 16})}), 0, "an issued budget is capped by zero")

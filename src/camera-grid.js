@@ -2,7 +2,13 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react"
 
 import {useDashboardApi} from "./react.js"
 import {CameraTile, DEFAULT_MAX_CAMERA_TILES, cameraKey, cameraLiveEligible} from "./camera-stream.js"
-import {DEFAULT_CAMERA_PAGE_SIZE, positiveInteger, useCameraLiveBudget, useCameraSet} from "./camera-set.js"
+import {
+  DEFAULT_CAMERA_PAGE_SIZE,
+  nonNegativeInteger,
+  positiveInteger,
+  useCameraLiveBudget,
+  useCameraSet,
+} from "./camera-set.js"
 import {DEFAULT_RELEASE_GRACE_MS, createLiveAdmission} from "./camera-admission.js"
 
 // A paged camera grid that never holds more live sessions than the viewer's
@@ -14,10 +20,6 @@ import {DEFAULT_RELEASE_GRACE_MS, createLiveAdmission} from "./camera-admission.
 export function cameraGridColumns(count) {
   if (count <= 1) return 1
   return Math.ceil(Math.sqrt(count))
-}
-
-function nonNegativeInteger(value) {
-  return Number.isInteger(value) && value >= 0 ? value : null
 }
 
 // Pages a package-supplied list locally, with the same shape as useCameraSet.

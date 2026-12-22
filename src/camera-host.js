@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useRef, useState} from "react"
 
 import {useDashboardApi} from "./react.js"
-import {DashboardCapabilityError} from "./live.js"
+import {DashboardCapabilityError, capabilityDeclared} from "./live.js"
 
 // Camera views the host renders into an element the package supplies: saved
 // camera walls, recording playback and snapshot posters. The host owns the
@@ -42,12 +42,6 @@ const VIEW_LABELS = {
 
 function cameraViewStateLabel(state) {
   return VIEW_LABELS[state] ?? ""
-}
-
-// A host without `capabilityAllowed` gates the API itself (older hosts); a host
-// that has it and says no is final, and the SDK never calls the method.
-function capabilityDeclared(api, capability) {
-  return typeof api?.capabilityAllowed !== "function" || api.capabilityAllowed(capability) === true
 }
 
 function cameraViewAvailable(api, method, capability) {

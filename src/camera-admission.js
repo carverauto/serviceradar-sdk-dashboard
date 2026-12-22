@@ -33,6 +33,8 @@ export function createLiveAdmission({
   const visible = new Set()
   const live = new Set()
   const ended = new Set()
+  // Tiles the host refused as limited; only a click admits them again.
+  const refused = new Set()
   // A tile clicked while every session is held elsewhere; it holds no slot
   // until it shows it got a session.
   let trying = null
@@ -72,12 +74,14 @@ export function createLiveAdmission({
   const signature = () => `${[...live].sort().join("\n")}|${full()}`
   const emit = () => onChange({live: new Set(live), full: full()})
 
+  const admissible = (key) => !live.has(key) && !refused.has(key) && eligible.has(key) && visible.has(key)
+
   const recompute = (before = signature()) => {
     for (const key of [...live]) {
       if (!holdsSlot(key)) demote(key)
     }
     while (holding() > capacity) demote(leastRecentlyFocused())
-    const waiting = order.filter((key) => !live.has(key) && eligible.has(key) && visible.has(key)).length
+    const waiting = order.filter(admissible).length
     for (let free = capacity - holding(); free < waiting; free += 1) {
       const offscreen = leastRecentlyFocused((key) => !visible.has(key))
       if (offscreen === null) break
@@ -85,7 +89,7 @@ export function createLiveAdmission({
     }
     for (const key of order) {
       if (full()) break
-      if (!live.has(key) && eligible.has(key) && visible.has(key)) {
+      if (admissible(key)) {
         live.add(key)
         focus(key)
       }
@@ -110,6 +114,7 @@ export function createLiveAdmission({
       for (const key of [...ended]) if (!present.has(key)) ended.delete(key)
       capacity = budget
       trying = null
+      refused.clear()
       recompute(before)
     },
     setLimit(next) {
@@ -117,6 +122,7 @@ export function createLiveAdmission({
       budget = Math.max(0, Number(next) || 0)
       capacity = budget
       trying = null
+      refused.clear()
       if (budget === 0) for (const key of [...live]) demote(key)
       recompute(before)
     },
@@ -144,6 +150,7 @@ export function createLiveAdmission({
       const before = signature()
       if (state === "limited") {
         demote(key)
+        refused.add(key)
         capacity = holding()
       } else if (ENDED_STATES.has(state)) {
         ended.add(key)
@@ -163,6 +170,7 @@ export function createLiveAdmission({
         return
       }
       if (!eligible.has(key) || !visible.has(key) || budget === 0) return
+      refused.delete(key)
       if (full()) {
         const victim = leastRecentlyFocused()
         if (victim !== null) demote(victim)
