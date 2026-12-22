@@ -1,6 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import React from "react"
+import {createRoot} from "react-dom/client"
 import {renderToStaticMarkup} from "react-dom/server"
 
 import {
@@ -13,49 +14,9 @@ import {
   useCameraAvailable,
 } from "../src/camera.js"
 import {DashboardProvider} from "../src/react.js"
+import {fakeCameraApi, flush, withDom} from "./camera-fakes.mjs"
 
 const camera = {camera_source_id: "cam-1", stream_profile_id: "main", label: "Gate 4"}
-
-function fakeCameraApi({openError} = {}) {
-  const handles = []
-  return {
-    handles,
-    maxSessions: 9,
-    allowed: () => !openError,
-    open(request) {
-      if (openError) {
-        const error = new Error(openError)
-        error.code = openError
-        throw error
-      }
-
-      const listeners = new Set()
-      const handle = {
-        request,
-        attached: [],
-        closed: false,
-        relaySessionId: "relay-1",
-        emit(event) {
-          for (const listener of listeners) listener(event)
-        },
-        attach(element) {
-          this.attached.push(element)
-          return this
-        },
-        onState(listener) {
-          listeners.add(listener)
-          listener({state: "requesting"})
-          return () => listeners.delete(listener)
-        },
-        close() {
-          this.closed = true
-        },
-      }
-      handles.push(handle)
-      return handle
-    },
-  }
-}
 
 test("controller opens a host handle, attaches it and follows host states", () => {
   const cameraApi = fakeCameraApi()
@@ -100,6 +61,7 @@ test("controller maps host errors to tile states", () => {
   for (const [code, state] of [
     ["permission_denied", CAMERA_STATES.UNAUTHORIZED],
     ["session_limit", CAMERA_STATES.LIMITED],
+    ["live_budget_exhausted", CAMERA_STATES.LIMITED],
     ["capability_denied", CAMERA_STATES.UNAVAILABLE],
     ["something_else", CAMERA_STATES.FAILED],
   ]) {
@@ -110,11 +72,90 @@ test("controller maps host errors to tile states", () => {
   }
 })
 
+test("controller maps refusals the host reports after open to tile states", () => {
+  for (const [reason, state] of [
+    ["live_budget_exhausted", CAMERA_STATES.LIMITED],
+    ["camera_retired", CAMERA_STATES.REMOVED],
+    ["relay_session_unavailable", CAMERA_STATES.FAILED],
+  ]) {
+    const cameraApi = fakeCameraApi()
+    const controller = createCameraStreamController({api: {camera: cameraApi}, camera})
+    controller.open()
+    cameraApi.handles[0].emit({state: "failed", reason, message: "refused"})
+    assert.equal(controller.snapshot.state, state, reason)
+    assert.equal(controller.snapshot.error.code, reason)
+  }
+})
+
+test("controller closes a handle the host fails while subscribing, and keeps the failure", () => {
+  const handle = {
+    closed: false,
+    unsubscribed: false,
+    attach() {},
+    onState(listener) {
+      listener({state: "unauthorized", message: "not allowed"})
+      return () => {
+        this.unsubscribed = true
+      }
+    },
+    close() {
+      this.closed = true
+    },
+  }
+  const controller = createCameraStreamController({api: {camera: {open: () => handle}}, camera})
+  controller.open()
+
+  assert.equal(handle.closed, true)
+  assert.equal(handle.unsubscribed, true)
+  assert.equal(controller.snapshot.state, CAMERA_STATES.UNAUTHORIZED)
+  assert.equal(controller.snapshot.error.message, "not allowed")
+})
+
+test("a reopened controller that the host refuses does not keep the earlier relay session", () => {
+  const cameraApi = fakeCameraApi()
+  const controller = createCameraStreamController({api: {camera: cameraApi}, camera})
+  controller.open()
+  cameraApi.handles[0].emit({state: "playing", relay_session_id: "relay-1"})
+  cameraApi.handles[0].emit({state: "failed", reason: "relay_session_unavailable", message: "gone"})
+  assert.equal(cameraApi.handles[0].closed, true)
+
+  cameraApi.open = () => {
+    throw Object.assign(new Error("too many sessions"), {code: "session_limit"})
+  }
+  controller.open()
+  assert.equal(controller.snapshot.state, CAMERA_STATES.LIMITED)
+  assert.equal(controller.snapshot.relaySessionId, null)
+})
+
 test("controller reports an unavailable host without a camera API", () => {
   const controller = createCameraStreamController({api: {}, camera})
   controller.open()
 
   assert.equal(controller.snapshot.state, CAMERA_STATES.UNAVAILABLE)
+})
+
+test("a missing camera never opens live, directly or when an open camera turns missing", async () => {
+  const cameraApi = fakeCameraApi()
+  createCameraStreamController({api: {camera: cameraApi}, camera: {...camera, lifecycle_state: "missing"}}).open()
+  assert.equal(cameraApi.handles.length, 0)
+
+  await withDom(async (document) => {
+    const container = document.createElement("div")
+    const root = createRoot(container)
+    const render = (entry) =>
+      root.render(React.createElement(DashboardProvider, {host: {}, api: {camera: cameraApi}}, React.createElement(CameraTile, {camera: entry})))
+
+    render({...camera, lifecycle_state: "active"})
+    await flush()
+    assert.equal(cameraApi.handles.length, 1)
+
+    render({...camera, lifecycle_state: "missing"})
+    await flush()
+    assert.equal(cameraApi.handles[0].closed, true)
+    assert.equal(cameraApi.handles.length, 1)
+    assert.match(container.textContent, /Camera missing/)
+    root.unmount()
+  })
 })
 
 test("grid lays out a near-square grid capped at nine tiles", () => {
@@ -124,18 +165,20 @@ test("grid lays out a near-square grid capped at nine tiles", () => {
   assert.equal(cameraGridColumns(9), 3)
 
   const cameras = Array.from({length: 12}, (_, index) => ({camera_source_id: `cam-${index}`, stream_profile_id: "main"}))
-  const markup = renderToStaticMarkup(
-    React.createElement(
-      DashboardProvider,
-      {host: {}, api: {camera: fakeCameraApi()}},
-      React.createElement(CameraGrid, {cameras, maxTiles: 20, selectedKey: cameraKey(cameras[1])})
+  const render = (props) =>
+    renderToStaticMarkup(
+      React.createElement(DashboardProvider, {host: {}, api: {camera: fakeCameraApi()}}, React.createElement(CameraGrid, {cameras, ...props}))
     )
-  )
 
+  const markup = render({maxTiles: 20, selectedKey: cameraKey(cameras[1])})
   assert.match(markup, /data-camera-grid-count="9"/)
   assert.equal((markup.match(/data-camera-source-id=/g) || []).length, 9)
   assert.match(markup, /repeat\(3, minmax\(0, 1fr\)\)/)
   assert.match(markup, /outline:2px solid/)
+
+  const none = render({maxTiles: 0})
+  assert.match(none, /data-camera-grid-count="0"/)
+  assert.doesNotMatch(none, /data-camera-grid-pager/)
 })
 
 test("tile renders its label and status before the stream plays", () => {
