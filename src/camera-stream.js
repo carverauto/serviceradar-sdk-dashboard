@@ -55,7 +55,7 @@ function eventState(event) {
 
 // States a host handle never recovers from; the SDK closes the handle at once
 // so it no longer counts against the session cap, and keeps showing the state.
-const TERMINAL_STATES = new Set([
+export const TERMINAL_STATES = new Set([
   CAMERA_STATES.UNAUTHORIZED,
   CAMERA_STATES.LIMITED,
   CAMERA_STATES.UNAVAILABLE,
@@ -101,7 +101,11 @@ export function createCameraStreamController({api, camera, onChange = () => {}})
 
     const cameraApi = api?.camera
     if (!cameraApi || typeof cameraApi.open !== "function") {
-      update({state: CAMERA_STATES.UNAVAILABLE, error: {code: "capability_denied", message: "host has no camera API"}})
+      update({
+        state: CAMERA_STATES.UNAVAILABLE,
+        error: {code: "capability_denied", message: "host has no camera API"},
+        relaySessionId: null,
+      })
       return
     }
 
@@ -112,7 +116,11 @@ export function createCameraStreamController({api, camera, onChange = () => {}})
         label: camera?.label,
       })
     } catch (error) {
-      update({state: cameraRefusalState(error?.code), error: {code: error?.code || "failed", message: error?.message || String(error)}})
+      update({
+        state: cameraRefusalState(error?.code),
+        error: {code: error?.code || "failed", message: error?.message || String(error)},
+        relaySessionId: null,
+      })
       return
     }
 

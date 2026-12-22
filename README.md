@@ -833,7 +833,8 @@ function TerminalCameras({selected, onSelect}) {
   `panelId` when the wall has several), or from a `cameras` list you already
   have. It never loads more than one page, and shows Previous/Next when there
   are more. For your own paging controls, page with `useCameraSet` and pass its
-  `cameras` to the grid. A `cameras` list without `pageSize` shows at most nine
+  `cameras` to the grid with `key={set.pageIndex}`, so each page starts with
+  fresh live state and releases the previous page's streams. A `cameras` list without `pageSize` shows at most nine
   tiles per page, as before. When the host refuses a page, the grid shows the
   error's message.
 - The grid holds live sessions only for visible tiles within the viewer's live

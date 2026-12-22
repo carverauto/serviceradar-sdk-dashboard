@@ -111,6 +111,22 @@ test("controller closes a handle the host fails while subscribing, and keeps the
   assert.equal(controller.snapshot.error.message, "not allowed")
 })
 
+test("a reopened controller that the host refuses does not keep the earlier relay session", () => {
+  const cameraApi = fakeCameraApi()
+  const controller = createCameraStreamController({api: {camera: cameraApi}, camera})
+  controller.open()
+  cameraApi.handles[0].emit({state: "playing", relay_session_id: "relay-1"})
+  cameraApi.handles[0].emit({state: "failed", reason: "relay_session_unavailable", message: "gone"})
+  assert.equal(cameraApi.handles[0].closed, true)
+
+  cameraApi.open = () => {
+    throw Object.assign(new Error("too many sessions"), {code: "session_limit"})
+  }
+  controller.open()
+  assert.equal(controller.snapshot.state, CAMERA_STATES.LIMITED)
+  assert.equal(controller.snapshot.relaySessionId, null)
+})
+
 test("controller reports an unavailable host without a camera API", () => {
   const controller = createCameraStreamController({api: {}, camera})
   controller.open()

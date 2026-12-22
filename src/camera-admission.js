@@ -14,9 +14,10 @@
 // (unauthorized, removed, failed...) stays live to show its state but holds no
 // slot and is never demoted.
 
+import {TERMINAL_STATES} from "./camera-stream.js"
+
 export const DEFAULT_RELEASE_GRACE_MS = 30_000
 
-const ENDED_STATES = new Set(["unauthorized", "removed", "unavailable", "failed", "closed"])
 const OPENING_STATES = new Set(["idle", "requesting"])
 
 export function createLiveAdmission({
@@ -152,7 +153,7 @@ export function createLiveAdmission({
         demote(key)
         refused.add(key)
         capacity = holding()
-      } else if (ENDED_STATES.has(state)) {
+      } else if (TERMINAL_STATES.has(state)) {
         ended.add(key)
         if (key === trying) trying = null
       } else {
