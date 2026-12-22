@@ -1,7 +1,7 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 
-import {cameraSetRequest, createCameraSetPager, readCameraLiveBudget} from "../src/camera.js"
+import {cameraSetRequest, createCameraSetPager, readCameraLiveBudget} from "../src/camera-set.js"
 import {fakeCameraApi, inventedCameras} from "./camera-fakes.mjs"
 
 test("set requests carry exactly one selector and a page", () => {
@@ -91,4 +91,17 @@ test("the live budget comes from the host, capped by the renderer limit, else ni
   const failure = new Error("budget unavailable")
   const failed = await readCameraLiveBudget({camera: {budget: () => Promise.reject(failure)}})
   assert.deepEqual(failed, {limit: 9, source: "fallback", error: failure})
+})
+
+test("without an issued budget a higher renderer cap still allows only nine, and a lower one or zero wins", async () => {
+  const limit = async (camera) => (await readCameraLiveBudget({camera})).limit
+  const reject = () => Promise.reject(new Error("budget unavailable"))
+
+  assert.equal(await limit({open() {}, maxSessions: 64}), 9)
+  assert.equal(await limit({open() {}, maxSessions: 4}), 4)
+  assert.equal(await limit({open() {}, maxSessions: 0}), 0)
+  assert.equal(await limit({maxSessions: 64, budget: () => ({limit: "lots"})}), 9, "an invalid budget")
+  assert.equal(await limit({maxSessions: 64, budget: reject}), 9, "a rejected budget")
+  assert.equal(await limit({maxSessions: 0, budget: reject}), 0)
+  assert.equal(await limit({maxSessions: 0, budget: () => ({limit: 16})}), 0, "an issued budget is capped by zero")
 })

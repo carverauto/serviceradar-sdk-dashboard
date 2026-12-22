@@ -62,6 +62,49 @@ test("on a host that issues no budget the grid streams at most nine tiles", asyn
   })
 })
 
+test("clicking a tile the server refused as limited demotes a playing tile and retries the open", async () => {
+  await withDom(async (document) => {
+    const camera = fakeCameraApi({budget: 2})
+    const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(2)})
+    const [playing, refused] = camera.handles
+    playing.emit({state: "playing"})
+    refused.emit({state: "failed", reason: "live_budget_exhausted", message: "budget exhausted"})
+    await flush()
+    const tile = container.querySelector('[data-camera-source-id="cam-1"]')
+    assert.equal(tile.getAttribute("data-camera-state"), "limited")
+
+    tile.click()
+    await flush()
+    assert.equal(playing.closed, true)
+    assert.equal(refused.closed, true)
+    assert.deepEqual(openIds(camera), ["cam-1"])
+    assert.equal(camera.handles.length, 3, "cam-1 opened again")
+    root.unmount()
+  })
+})
+
+test("the grid shows the host's error for a failed first page, and keeps the page when Next fails", async () => {
+  await withDom(async (document) => {
+    const refusal = Object.assign(new Error("camera sets are not available"), {code: "capability_denied"})
+    const {container: first, root: firstRoot} = await mount(document, {camera: {open() {}}}, {query: "in:cameras"})
+    assert.match(first.querySelector('[role="alert"]').textContent, /no camera.resolveSet/)
+    firstRoot.unmount()
+
+    const camera = fakeCameraApi({cameras: inventedCameras(12), budget: 0})
+    const resolve = camera.resolveSet
+    camera.resolveSet = (request) => (request.page.cursor ? Promise.reject(refusal) : resolve(request))
+    const {container, root} = await mount(document, {camera}, {query: "in:cameras", pageSize: 9})
+    assert.equal(container.querySelector('[role="alert"]'), null)
+
+    ;[...container.querySelectorAll("button")].find((button) => button.textContent === "Next").click()
+    await flush()
+    assert.equal(container.querySelector('[role="alert"]').textContent, "camera sets are not available")
+    assert.equal(container.querySelectorAll("[data-camera-source-id]").length, 9)
+    assert.ok(container.querySelector('[data-camera-source-id="cam-0"]'))
+    root.unmount()
+  })
+})
+
 test("paging fetches the next page from the host and moves the live sessions with it", async () => {
   await withDom(async (document) => {
     const camera = fakeCameraApi({cameras: inventedCameras(20, {missing: [10]}), budget: 16})

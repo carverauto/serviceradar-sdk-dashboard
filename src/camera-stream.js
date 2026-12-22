@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react"
 
 import {useDashboardApi} from "./react.js"
-import {CameraPoster, useCameraSnapshotAvailable} from "./camera-host.js"
+import {CameraPoster, cameraRefusalState, useCameraSnapshotAvailable} from "./camera-host.js"
 
 // Live camera streams for dashboards that declare the `camera.stream.view`
 // capability. The host owns relay sessions, signaling and playback surfaces;
@@ -45,32 +45,22 @@ export function cameraStateLabel(state) {
   return STATE_LABELS[state] ?? ""
 }
 
-function errorState(error) {
-  switch (error?.code) {
-    case "capability_denied":
-      return CAMERA_STATES.UNAVAILABLE
-    case "permission_denied":
-      return CAMERA_STATES.UNAUTHORIZED
-    case "session_limit":
-    case "live_budget_exhausted":
-      return CAMERA_STATES.LIMITED
-    case "camera_retired":
-      return CAMERA_STATES.REMOVED
-    default:
-      return CAMERA_STATES.FAILED
-  }
-}
-
 // The host reports a refused relay open as `failed` with the server's error
 // code in `reason`; refusals that have their own tile state keep it.
 function eventState(event) {
   const state = event?.state || CAMERA_STATES.REQUESTING
   if (state !== CAMERA_STATES.FAILED || !event?.reason) return state
-  return errorState({code: event.reason})
+  return cameraRefusalState(event.reason)
 }
 
 export function cameraKey(camera) {
   return `${camera?.camera_source_id || ""}:${camera?.stream_profile_id || ""}`
+}
+
+// A camera may open live only with a stream, and never while it is missing
+// (the vendor stopped reporting it).
+export function cameraLiveEligible(camera) {
+  return Boolean(camera?.camera_source_id && camera?.stream_profile_id) && camera?.lifecycle_state !== "missing"
 }
 
 // Framework-free controller behind useCameraStream. `onChange` receives
@@ -87,7 +77,7 @@ export function createCameraStreamController({api, camera, onChange = () => {}})
   }
 
   const open = () => {
-    if (handle) return
+    if (handle || !cameraLiveEligible(camera)) return
 
     const cameraApi = api?.camera
     if (!cameraApi || typeof cameraApi.open !== "function") {
@@ -102,7 +92,7 @@ export function createCameraStreamController({api, camera, onChange = () => {}})
         label: camera?.label,
       })
     } catch (error) {
-      update({state: errorState(error), error: {code: error?.code || "failed", message: error?.message || String(error)}})
+      update({state: cameraRefusalState(error?.code), error: {code: error?.code || "failed", message: error?.message || String(error)}})
       return
     }
 
@@ -146,9 +136,10 @@ export function useCameraAvailable() {
 
 export function useCameraStream(camera, options = {}) {
   const api = useDashboardApi()
-  const enabled = options.enabled !== false && Boolean(camera?.camera_source_id && camera?.stream_profile_id)
+  const enabled = options.enabled !== false && cameraLiveEligible(camera)
   const key = cameraKey(camera)
   const [snapshot, setSnapshot] = useState({state: CAMERA_STATES.IDLE, error: null, relaySessionId: null})
+  const [attempt, setAttempt] = useState(0)
   const elementRef = useRef(null)
   const controllerRef = useRef(null)
 
@@ -169,7 +160,7 @@ export function useCameraStream(camera, options = {}) {
     }
     // The key identifies the camera; the camera object itself may be recreated each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, key, enabled])
+  }, [api, key, enabled, attempt])
 
   const ref = useCallback((element) => {
     elementRef.current = element
@@ -177,8 +168,9 @@ export function useCameraStream(camera, options = {}) {
   }, [])
 
   const close = useCallback(() => controllerRef.current?.close(), [])
+  const retry = useCallback(() => setAttempt((count) => count + 1), [])
 
-  return {ref, ...snapshot, close}
+  return {ref, ...snapshot, close, retry}
 }
 
 const tileStyle = {
@@ -243,7 +235,8 @@ export function CameraTile({
   }, [stream.state])
 
   const idle = stream.state === CAMERA_STATES.IDLE
-  const status = idle && standby ? STANDBY_LABELS[standby] ?? "" : cameraStateLabel(stream.state)
+  const reason = camera?.lifecycle_state === "missing" ? "missing" : standby
+  const status = idle && reason ? STANDBY_LABELS[reason] ?? "" : cameraStateLabel(stream.state)
   const showPoster = posterAllowed && stream.state !== CAMERA_STATES.PLAYING && Boolean(camera?.camera_source_id)
   const outline = selected ? {outline: "2px solid #38bdf8", outlineOffset: "-2px"} : null
 
@@ -254,7 +247,7 @@ export function CameraTile({
       className,
       style: {...tileStyle, ...outline, ...style},
       "data-camera-state": stream.state,
-      "data-camera-standby": idle && standby ? standby : undefined,
+      "data-camera-standby": idle && reason ? reason : undefined,
       "data-camera-source-id": camera?.camera_source_id,
       onClick: onSelect ? () => onSelect(camera) : undefined,
     },

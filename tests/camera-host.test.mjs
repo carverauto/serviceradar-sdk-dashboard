@@ -81,6 +81,8 @@ test("a host refusal reported after mount becomes the view state", async () => {
   for (const [reason, state] of [
     ["permission_denied", "unauthorized"],
     ["camera_retired", "removed"],
+    ["live_budget_exhausted", "limited"],
+    ["session_limit", "limited"],
   ]) {
     await withDom(async (document) => {
       const camera = fakeCameraApi()
@@ -98,6 +100,26 @@ test("a host refusal reported after mount becomes the view state", async () => {
       root.unmount()
     })
   }
+})
+
+test("a wall the host refuses at once for too many live sessions shows limited", async () => {
+  await withDom(async (document) => {
+    const refusal = Object.assign(new Error("too many live sessions"), {code: "live_budget_exhausted"})
+    const camera = {
+      wall() {
+        throw refusal
+      },
+    }
+    const {container, root} = await mount(
+      document,
+      dashboardApi(camera, [CAMERA_STREAM_VIEW_CAPABILITY]),
+      React.createElement(CameraWall, {wallId: "wall-1"})
+    )
+
+    assert.equal(viewState(container, "wall"), "limited")
+    assert.match(container.textContent, /too many live sessions/)
+    root.unmount()
+  })
 })
 
 test("a wall is rendered by the host and closed with the package", async () => {

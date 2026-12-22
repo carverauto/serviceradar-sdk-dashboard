@@ -19,6 +19,7 @@ export const CAMERA_VIEW_STATES = Object.freeze({
   PLAYING: "playing",
   PAUSED: "paused",
   UNAUTHORIZED: "unauthorized",
+  LIMITED: "limited",
   UNAVAILABLE: "unavailable",
   REMOVED: "removed",
   FAILED: "failed",
@@ -32,6 +33,7 @@ const VIEW_LABELS = {
   playing: "",
   paused: "",
   unauthorized: "Not authorized",
+  limited: "Too many open cameras",
   unavailable: "Not available",
   removed: "Camera removed",
   failed: "Could not load",
@@ -52,11 +54,21 @@ export function cameraViewAvailable(api, method, capability) {
   return capabilityDeclared(api, capability) && typeof api?.camera?.[method] === "function"
 }
 
-function refusalState(code) {
-  if (code === "capability_denied") return CAMERA_VIEW_STATES.UNAVAILABLE
-  if (code === "permission_denied") return CAMERA_VIEW_STATES.UNAUTHORIZED
-  if (code === "camera_retired") return CAMERA_VIEW_STATES.REMOVED
-  return CAMERA_VIEW_STATES.FAILED
+// The state a host refusal code shows as, for live tiles and host views alike.
+export function cameraRefusalState(code) {
+  switch (code) {
+    case "capability_denied":
+      return "unavailable"
+    case "permission_denied":
+      return "unauthorized"
+    case "session_limit":
+    case "live_budget_exhausted":
+      return "limited"
+    case "camera_retired":
+      return "removed"
+    default:
+      return "failed"
+  }
 }
 
 const IDLE_SNAPSHOT = Object.freeze({state: CAMERA_VIEW_STATES.IDLE, error: null, detail: null})
@@ -76,7 +88,7 @@ export function createCameraViewController({api, method, capability, args = [], 
 
   const refuse = (error) => {
     const code = error?.code || "failed"
-    update({state: refusalState(code), error: {code, message: error?.message || String(error)}})
+    update({state: cameraRefusalState(code), error: {code, message: error?.message || String(error)}})
   }
 
   return {
@@ -101,7 +113,7 @@ export function createCameraViewController({api, method, capability, args = [], 
         const state = event?.state || CAMERA_VIEW_STATES.LOADING
         const failed = state === CAMERA_VIEW_STATES.FAILED || state === CAMERA_VIEW_STATES.UNAUTHORIZED
         update({
-          state: state === CAMERA_VIEW_STATES.FAILED && event?.reason ? refusalState(event.reason) : state,
+          state: state === CAMERA_VIEW_STATES.FAILED && event?.reason ? cameraRefusalState(event.reason) : state,
           error: failed || event?.message ? {code: event?.reason || state, message: event?.message || ""} : null,
           detail: event || null,
         })

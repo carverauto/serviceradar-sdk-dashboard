@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react"
 
-import {CameraTile, cameraKey} from "./camera-stream.js"
+import {useDashboardApi} from "./react.js"
+import {CAMERA_STATES, CameraTile, DEFAULT_MAX_CAMERA_TILES, cameraKey, cameraLiveEligible} from "./camera-stream.js"
 import {DEFAULT_CAMERA_PAGE_SIZE, useCameraLiveBudget, useCameraSet} from "./camera-set.js"
 import {DEFAULT_RELEASE_GRACE_MS, createLiveAdmission} from "./camera-admission.js"
 
@@ -20,14 +21,15 @@ function positiveInteger(value) {
   return Number.isInteger(number) && number > 0 ? number : null
 }
 
-export function cameraLiveEligible(camera) {
-  return Boolean(camera?.camera_source_id && camera?.stream_profile_id) && camera?.lifecycle_state !== "missing"
+function nonNegativeInteger(value) {
+  return Number.isInteger(value) && value >= 0 ? value : null
 }
 
 // Pages a package-supplied list locally, with the same shape as useCameraSet.
+// A page size of zero shows no tiles.
 function useListPages(cameras, pageSize) {
   const list = Array.isArray(cameras) ? cameras : []
-  const pageCount = Math.max(1, Math.ceil(list.length / pageSize))
+  const pageCount = pageSize > 0 ? Math.max(1, Math.ceil(list.length / pageSize)) : 1
   const [requested, setRequested] = useState(0)
   const pageIndex = Math.min(requested, pageCount - 1)
 
@@ -113,7 +115,7 @@ function useLiveTiles(tiles, limit, graceMs) {
     [admission]
   )
 
-  return {live, tileRef, promote: (key) => admission.promote(key)}
+  return {live, tileRef, promote: (key, refused) => admission.promote(key, refused)}
 }
 
 const pagerStyle = {
@@ -124,6 +126,8 @@ const pagerStyle = {
   padding: "0.25rem 0",
   font: "12px/1.3 system-ui, sans-serif",
 }
+
+const errorStyle = {padding: "0.25rem 0", color: "#f87171", font: "12px/1.3 system-ui, sans-serif"}
 
 function Pager({page}) {
   if (!page.hasNext && !page.hasPrev) return null
@@ -148,7 +152,6 @@ export function CameraGrid({
   columns,
   gap = "4px",
   enabled = true,
-  showPager = true,
   className,
   style,
   tileStyle,
@@ -156,14 +159,20 @@ export function CameraGrid({
   onSelect,
   renderOverlay,
 }) {
+  const api = useDashboardApi()
   const fromHost = (typeof query === "string" && query.trim() !== "") || (wallId != null && wallId !== "")
-  const size = positiveInteger(pageSize) ?? positiveInteger(maxTiles) ?? DEFAULT_CAMERA_PAGE_SIZE
+  // A `cameras` list without `pageSize` keeps the 0.5 limit: at most nine tiles.
+  const listLimit = Math.min(
+    nonNegativeInteger(maxTiles) ?? nonNegativeInteger(api?.camera?.maxSessions) ?? DEFAULT_MAX_CAMERA_TILES,
+    DEFAULT_MAX_CAMERA_TILES
+  )
+  const size = positiveInteger(pageSize) ?? (fromHost ? DEFAULT_CAMERA_PAGE_SIZE : listLimit)
   const hostPage = useCameraSet({query, wallId, panelId, pageSize: size, enabled: fromHost})
   const listPage = useListPages(cameras, size)
   const page = fromHost ? hostPage : listPage
 
   const budget = useCameraLiveBudget()
-  const cap = positiveInteger(maxLive)
+  const cap = nonNegativeInteger(maxLive)
   const limit = enabled ? Math.min(budget.limit, cap ?? budget.limit) : 0
 
   // A list page is re-sliced on every render; the digest keeps `tiles` stable
@@ -172,11 +181,12 @@ export function CameraGrid({
   const tiles = useMemo(() => JSON.parse(tileDigest).map(([key, eligible]) => ({key, eligible})), [tileDigest])
   const {live, tileRef, promote} = useLiveTiles(tiles, limit, releaseGraceMs)
   const columnCount = columns || cameraGridColumns(page.cameras.length)
+  // Live tiles the host refused as limited, with their streams to retry.
+  const limitedRef = useRef(new Map())
+  const refused = (key) => limitedRef.current.has(key)
 
   const standby = (camera, key) => {
-    if (live.has(key)) return null
-    if (camera?.lifecycle_state === "missing") return "missing"
-    if (!cameraLiveEligible(camera) || limit === 0) return null
+    if (live.has(key) || !cameraLiveEligible(camera) || limit === 0) return null
     return live.size >= limit ? "budget" : "offscreen"
   }
 
@@ -208,8 +218,14 @@ export function CameraGrid({
           standby: standby(camera, key),
           style: {aspectRatio: "16 / 9", cursor: "pointer", ...tileStyle},
           selected: selectedKey != null && selectedKey === key,
+          onStateChange: (state, stream) => {
+            if (state === CAMERA_STATES.LIMITED) limitedRef.current.set(key, stream)
+            else limitedRef.current.delete(key)
+          },
           onSelect: (selected) => {
-            promote(key)
+            const limited = limitedRef.current.get(key)
+            promote(key, refused)
+            if (limited && live.has(key)) limited.retry()
             onSelect?.(selected)
           },
         },
@@ -218,6 +234,12 @@ export function CameraGrid({
     })
   )
 
-  if (!showPager) return grid
-  return React.createElement(React.Fragment, null, grid, React.createElement(Pager, {page}))
+  const error = page.error
+    ? React.createElement(
+        "div",
+        {role: "alert", style: errorStyle, "data-camera-grid-error": page.error.code || "error"},
+        page.error.message || String(page.error)
+      )
+    : null
+  return React.createElement(React.Fragment, null, grid, error, React.createElement(Pager, {page}))
 }

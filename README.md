@@ -832,18 +832,27 @@ function TerminalCameras({selected, onSelect}) {
   `in:cameras` SRQL query, or `wallId` for a saved wall's camera grid, with
   `panelId` when the wall has several), or from a `cameras` list you already
   have. It never loads more than one page, and shows Previous/Next when there
-  are more (`showPager={false}` to draw your own).
+  are more. For your own paging controls, page with `useCameraSet` and pass its
+  `cameras` to the grid. A `cameras` list without `pageSize` shows at most nine
+  tiles per page, as before. When the host refuses a page, the grid shows the
+  error's message.
 - The grid holds live sessions only for visible tiles within the viewer's live
   budget, which the host issues (`api.camera.budget()`). A host that issues no
-  budget allows nine live tiles, as before. `maxLive` lowers the cap further.
+  budget allows nine live tiles, as before (fewer if `api.camera.maxSessions`
+  is lower).
+- `maxLive` caps one grid's live tiles. Every grid on a dashboard draws on the
+  same viewer budget, and the server refuses opens past it, so those tiles
+  show as `limited`; give each grid a share of the budget with `maxLive`.
 - Every tile on the page renders. A tile that is off screen or over budget
   shows the camera's poster (with `camera.snapshot.view`) or a placeholder.
   Clicking it promotes it to live and demotes the least recently focused live
-  tile. A tile scrolled off screen keeps its session for `releaseGraceMs`
-  (30 s) before releasing it; changing page releases at once.
+  tile; clicking a tile the server refused as `limited` does the same and
+  retries it. A tile scrolled off screen keeps its session for
+  `releaseGraceMs` (30 s) before releasing it, unless a visible tile is
+  waiting for its slot; changing page releases at once.
 - Missing cameras (the vendor stopped reporting them) are listed with
-  `lifecycle_state: "missing"` and never take a live slot. Removed cameras are
-  never returned.
+  `lifecycle_state: "missing"` and never open live, in the grid or in
+  `CameraTile` and `useCameraStream`. Removed cameras are never returned.
 - A tile opens its session when it goes live and closes it when it unmounts or
   stops being live, so hiding an overlay releases every stream it held.
 - Tile states: `requesting`, `connecting`, `activating` (relay still starting),
@@ -854,7 +863,7 @@ function TerminalCameras({selected, onSelect}) {
 - The host authorizes every relay request with the viewer's own camera
   permission; the capability only lets the package ask.
 - `useCameraStream(camera, {enabled})` returns `{ref, state, error,
-  relaySessionId, close}` for custom tiles, and `createCameraStreamController`
+  relaySessionId, close, retry}` for custom tiles, and `createCameraStreamController`
   is the framework-free core behind it.
 - In the local harness, tiles render a generated test pattern so camera
   dashboards run without a live ServiceRadar.
@@ -891,7 +900,8 @@ function Terminal() {
 }
 ```
 
-- `useCameraSet({query} | {wallId, panelId?}, pageSize)` returns one page:
+- `useCameraSet({query, pageSize})` or `useCameraSet({wallId, panelId, pageSize})`
+  (`panelId` and `pageSize` optional) returns one page:
   `{cameras, loading, error, pageIndex, hasNext, hasPrev, totalCount, next,
   prev, reload}`. The host evaluates the query on the server with the
   viewer's permissions; changing the query starts at the first page.
@@ -909,7 +919,8 @@ function Terminal() {
   `"host"` or `"fallback"`).
 - Without the capability in the manifest the SDK makes no host call and the
   view reports `unavailable`; a viewer the host refuses sees `unauthorized`,
-  and a camera that has been removed shows `removed`.
+  a refusal for too many live sessions shows `limited`, and a camera that has
+  been removed shows `removed`.
   On a host that predates these APIs, `useCameraSet` reports a
   `capability_denied` error and the views report `unavailable`.
 

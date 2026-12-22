@@ -161,9 +161,15 @@ export function useCameraSet({query, wallId, panelId, pageSize, enabled = true} 
   )
 }
 
-// The renderer's per-page session cap from an older host, or nine.
+// The host's per-renderer session cap; zero is a cap.
+function rendererCap(api) {
+  const cap = api?.camera?.maxSessions
+  return Number.isInteger(cap) && cap >= 0 ? cap : null
+}
+
+// Without an issued budget: nine live tiles, or fewer if the renderer allows fewer.
 function fallbackLimit(api) {
-  return positiveInteger(api?.camera?.maxSessions) ?? DEFAULT_MAX_CAMERA_TILES
+  return Math.min(DEFAULT_MAX_CAMERA_TILES, rendererCap(api) ?? DEFAULT_MAX_CAMERA_TILES)
 }
 
 // Resolves the viewer's live budget: `{limit, source, error}`. `source` is
@@ -180,7 +186,7 @@ export function readCameraLiveBudget(api) {
     .then((budget) => {
       const limit = Number(budget?.limit)
       if (!Number.isInteger(limit) || limit < 0) return {limit: fallback, source: "fallback", error: null}
-      const cap = positiveInteger(api.camera.maxSessions)
+      const cap = rendererCap(api)
       return {limit: cap == null ? limit : Math.min(limit, cap), source: "host", error: null}
     })
     .catch((error) => ({limit: fallback, source: "fallback", error}))

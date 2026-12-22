@@ -3,8 +3,9 @@
 // A tile goes live only while it is eligible (it has a stream and the camera is
 // not missing), on screen, and inside the live budget. Tiles are admitted in
 // page order. A tile that scrolls off screen keeps its session for `graceMs`
-// so a short scroll does not reconnect. `promote(key)` makes a visible tile
-// live, demoting the least recently focused live tile when the budget is full.
+// so a short scroll does not reconnect, unless a visible tile is waiting for
+// its slot. `promote(key)` makes a visible tile live, demoting the least
+// recently focused live tile when the budget is full.
 
 export const DEFAULT_RELEASE_GRACE_MS = 30_000
 
@@ -35,13 +36,18 @@ export function createLiveAdmission({
   // A live tile that left the screen keeps its slot until its grace timer fires.
   const holdsSlot = (key) => eligible.has(key) && (visible.has(key) || graceTimers.has(key))
 
-  const leastRecentlyFocused = (except) => {
+  const leastRecentlyFocused = (candidate = () => true) => {
     let victim = null
     for (const key of live) {
-      if (key === except) continue
+      if (!candidate(key)) continue
       if (victim === null || (focusedAt.get(key) ?? 0) < (focusedAt.get(victim) ?? 0)) victim = key
     }
     return victim
+  }
+
+  const demote = (key) => {
+    live.delete(key)
+    cancelGrace(key)
   }
 
   const recompute = () => {
@@ -50,7 +56,13 @@ export function createLiveAdmission({
     for (const key of [...live]) {
       if (!holdsSlot(key)) live.delete(key)
     }
-    while (live.size > budget) live.delete(leastRecentlyFocused(null))
+    while (live.size > budget) demote(leastRecentlyFocused())
+    const waiting = order.filter((key) => !live.has(key) && eligible.has(key) && visible.has(key)).length
+    for (let free = budget - live.size; free < waiting; free += 1) {
+      const offscreen = leastRecentlyFocused((key) => !visible.has(key))
+      if (offscreen === null) break
+      demote(offscreen)
+    }
     for (const key of order) {
       if (live.size >= budget) break
       if (!live.has(key) && eligible.has(key) && visible.has(key)) {
@@ -97,13 +109,20 @@ export function createLiveAdmission({
       }
       recompute()
     },
-    promote(key) {
-      if (live.has(key)) {
+    // `refused(key)` tells which live tiles the host refused as limited: they
+    // hold no session, so promoting one demotes a tile that really plays.
+    promote(key, refused = () => false) {
+      if (live.has(key) && !refused(key)) {
         focus(key)
         return
       }
       if (!eligible.has(key) || !visible.has(key) || budget === 0) return
-      if (live.size >= budget) live.delete(leastRecentlyFocused(key))
+      const playing = leastRecentlyFocused((other) => other !== key && !refused(other))
+      if (live.has(key)) {
+        if (playing !== null) demote(playing)
+      } else if (live.size >= budget) {
+        demote(playing ?? leastRecentlyFocused())
+      }
       live.add(key)
       focus(key)
       onChange(new Set(live))

@@ -7,8 +7,6 @@ export const CAMERA_RECORDINGS_VIEW_CAPABILITY: "camera.recordings.view"
 export const CAMERA_SNAPSHOT_VIEW_CAPABILITY: "camera.snapshot.view"
 /** Live tiles allowed when the host issues no live budget. */
 export const DEFAULT_MAX_CAMERA_TILES: 9
-export const DEFAULT_CAMERA_PAGE_SIZE: 9
-export const DEFAULT_RELEASE_GRACE_MS: 30000
 
 export type CameraState =
   | "idle"
@@ -171,6 +169,8 @@ export interface CameraStream extends CameraStreamSnapshot {
   /** Attach to the element the stream should render into. */
   ref: RefCallback<Element>
   close(): void
+  /** Closes the session and opens it again, as after a `limited` refusal. */
+  retry(): void
 }
 
 export function useCameraStream(camera: CameraRef | null | undefined, options?: {enabled?: boolean}): CameraStream
@@ -195,8 +195,6 @@ export interface CameraTileProps {
 /** Shows the camera's poster while not playing when the package declares `camera.snapshot.view`. */
 export function CameraTile(props: CameraTileProps): ReactElement
 
-export function cameraLiveEligible(camera: CameraRef | null | undefined): boolean
-
 export interface CameraGridProps {
   /** A list the package already has, paged locally. Ignored when `query` or `wallId` is set. */
   cameras?: CameraRef[]
@@ -206,24 +204,23 @@ export interface CameraGridProps {
   wallId?: string
   /** One camera grid of a wall with several. */
   panelId?: string
-  /** Tiles per page (default 9). */
+  /** Tiles per page. Default 9; a `cameras` list without it shows at most nine (see `maxTiles`). */
   pageSize?: number
-  /** Packages written for 0.5: same as `pageSize`. */
+  /** A `cameras` list without `pageSize`: tiles per page, at most nine (default `api.camera.maxSessions`). */
   maxTiles?: number
-  /** Lower cap on live tiles; the viewer's live budget always applies. */
+  /** Live tiles this grid may hold, within the viewer's live budget; split the budget between grids with it. */
   maxLive?: number
-  /** How long a live tile that scrolled off screen keeps its session. Read on mount. */
+  /** How long a live tile that scrolled off screen keeps its session (30 s) while no visible tile waits for it. Read on mount. */
   releaseGraceMs?: number
   columns?: number
   gap?: string
   enabled?: boolean
-  showPager?: boolean
   className?: string
   style?: CSSProperties
   tileStyle?: CSSProperties
   /** `cameraKey()` of the selected tile. */
   selectedKey?: string | null
-  /** Selecting a tile that is not live also promotes it to live. */
+  /** Selecting a tile that is not live, or was refused as `limited`, also promotes it to live. */
   onSelect?(camera: CameraRef): void
   renderOverlay?(camera: CameraRef, stream: CameraStream): ReactNode
 }
@@ -258,48 +255,15 @@ export interface CameraSet extends CameraSetState {
 
 export function useCameraSet(options: CameraSetOptions): CameraSet
 
-export function cameraSetRequest(options: CameraSetOptions & {cursor?: string | null}): CameraSetRequest
-
-export interface CameraSetPager {
-  readonly state: CameraSetState
-  load(): Promise<CameraSetState>
-  reload(): Promise<CameraSetState>
-  next(): Promise<CameraSetState>
-  prev(): Promise<CameraSetState>
-  dispose(): void
-}
-
-export function createCameraSetPager(
-  options: CameraSetOptions & {api: DashboardApi; onChange?(state: CameraSetState): void}
-): CameraSetPager
-
 export interface CameraLiveBudget {
   limit: number
-  /** "host" when `api.camera.budget()` issued it; "fallback" means `maxSessions` or nine. */
+  /** "host" when `api.camera.budget()` issued it; "fallback" means nine, or `maxSessions` if lower. */
   source: "host" | "fallback"
   error: unknown
 }
 
-export function readCameraLiveBudget(api: DashboardApi): Promise<CameraLiveBudget>
 /** `limit` is 0 while a host budget is loading. */
 export function useCameraLiveBudget(): CameraLiveBudget & {loading: boolean}
-
-export interface LiveAdmission {
-  live(): Set<string>
-  setTiles(tiles: Array<{key: string; eligible: boolean}>): void
-  setLimit(limit: number): void
-  setVisible(key: string, visible: boolean): void
-  promote(key: string): void
-  dispose(): void
-}
-
-export function createLiveAdmission(options?: {
-  limit?: number
-  graceMs?: number
-  onChange?(live: Set<string>): void
-  setTimer?(fn: () => void, ms: number): unknown
-  clearTimer?(id: unknown): void
-}): LiveAdmission
 
 export type CameraViewState =
   | "idle"
@@ -308,6 +272,7 @@ export type CameraViewState =
   | "playing"
   | "paused"
   | "unauthorized"
+  | "limited"
   | "unavailable"
   | "removed"
   | "failed"
@@ -320,13 +285,12 @@ export const CAMERA_VIEW_STATES: Readonly<{
   PLAYING: "playing"
   PAUSED: "paused"
   UNAUTHORIZED: "unauthorized"
+  LIMITED: "limited"
   UNAVAILABLE: "unavailable"
   REMOVED: "removed"
   FAILED: "failed"
   CLOSED: "closed"
 }>
-
-export function cameraViewStateLabel(state: string): string
 
 export interface CameraViewSnapshot {
   state: CameraViewState | string
@@ -340,36 +304,13 @@ export interface CameraView extends CameraViewSnapshot {
   close(): void
 }
 
-export interface CameraViewController {
-  readonly snapshot: CameraViewSnapshot
-  mount(element: Element): void
-  close(): void
-}
-
-export function createCameraViewController(options: {
-  api: DashboardApi
-  method: "wall" | "playback" | "snapshot"
-  capability: string
-  args?: unknown[]
-  onChange?(snapshot: CameraViewSnapshot): void
-}): CameraViewController
-
 export type CameraPlaybackRange = {start: string | Date; end: string | Date}
 
-export function cameraPlaybackRange(range: CameraPlaybackRange | null | undefined): CameraPlaybackRangeIso
-
-/** True when the package declares `camera.snapshot.view` and the host offers posters. */
-export function useCameraSnapshotAvailable(): boolean
-/** True when the package declares `camera.recordings.view` and the host offers playback. */
-export function useCameraPlaybackAvailable(): boolean
-
-export function useCameraPoster(cameraSourceId: string | null | undefined, options?: {enabled?: boolean}): CameraView
 export function useCameraPlayback(
   cameraSourceId: string | null | undefined,
   range: CameraPlaybackRange | null | undefined,
   options?: {enabled?: boolean}
 ): CameraView
-export function useCameraWall(wallId: string | null | undefined, options?: {enabled?: boolean}): CameraView
 
 interface CameraViewProps {
   enabled?: boolean

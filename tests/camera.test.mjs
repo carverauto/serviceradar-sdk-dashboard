@@ -1,11 +1,20 @@
 import assert from "node:assert/strict"
 import test from "node:test"
 import React from "react"
+import {createRoot} from "react-dom/client"
 import {renderToStaticMarkup} from "react-dom/server"
 
-import {CAMERA_STATES, CameraTile, createCameraStreamController, useCameraAvailable} from "../src/camera.js"
+import {
+  CAMERA_STATES,
+  CameraGrid,
+  CameraTile,
+  cameraGridColumns,
+  cameraKey,
+  createCameraStreamController,
+  useCameraAvailable,
+} from "../src/camera.js"
 import {DashboardProvider} from "../src/react.js"
-import {fakeCameraApi} from "./camera-fakes.mjs"
+import {fakeCameraApi, flush, withDom} from "./camera-fakes.mjs"
 
 const camera = {camera_source_id: "cam-1", stream_profile_id: "main", label: "Gate 4"}
 
@@ -83,6 +92,53 @@ test("controller reports an unavailable host without a camera API", () => {
   controller.open()
 
   assert.equal(controller.snapshot.state, CAMERA_STATES.UNAVAILABLE)
+})
+
+test("a missing camera never opens live, directly or when an open camera turns missing", async () => {
+  const cameraApi = fakeCameraApi()
+  createCameraStreamController({api: {camera: cameraApi}, camera: {...camera, lifecycle_state: "missing"}}).open()
+  assert.equal(cameraApi.handles.length, 0)
+
+  await withDom(async (document) => {
+    const container = document.createElement("div")
+    const root = createRoot(container)
+    const render = (entry) =>
+      root.render(React.createElement(DashboardProvider, {host: {}, api: {camera: cameraApi}}, React.createElement(CameraTile, {camera: entry})))
+
+    render({...camera, lifecycle_state: "active"})
+    await flush()
+    assert.equal(cameraApi.handles.length, 1)
+
+    render({...camera, lifecycle_state: "missing"})
+    await flush()
+    assert.equal(cameraApi.handles[0].closed, true)
+    assert.equal(cameraApi.handles.length, 1)
+    assert.match(container.textContent, /Camera missing/)
+    root.unmount()
+  })
+})
+
+test("grid lays out a near-square grid capped at nine tiles", () => {
+  assert.equal(cameraGridColumns(1), 1)
+  assert.equal(cameraGridColumns(4), 2)
+  assert.equal(cameraGridColumns(5), 3)
+  assert.equal(cameraGridColumns(9), 3)
+
+  const cameras = Array.from({length: 12}, (_, index) => ({camera_source_id: `cam-${index}`, stream_profile_id: "main"}))
+  const render = (props) =>
+    renderToStaticMarkup(
+      React.createElement(DashboardProvider, {host: {}, api: {camera: fakeCameraApi()}}, React.createElement(CameraGrid, {cameras, ...props}))
+    )
+
+  const markup = render({maxTiles: 20, selectedKey: cameraKey(cameras[1])})
+  assert.match(markup, /data-camera-grid-count="9"/)
+  assert.equal((markup.match(/data-camera-source-id=/g) || []).length, 9)
+  assert.match(markup, /repeat\(3, minmax\(0, 1fr\)\)/)
+  assert.match(markup, /outline:2px solid/)
+
+  const none = render({maxTiles: 0})
+  assert.match(none, /data-camera-grid-count="0"/)
+  assert.doesNotMatch(none, /data-camera-grid-pager/)
 })
 
 test("tile renders its label and status before the stream plays", () => {

@@ -49,21 +49,49 @@ test("admits visible eligible tiles in page order up to the budget", () => {
   assert.deepEqual(sorted(controller.live()), ["t0", "t2", "t3"])
 })
 
-test("a tile that leaves the screen keeps its slot for the grace period, then yields it", () => {
+test("with spare budget a tile that leaves the screen keeps its slot for the grace period, then yields it", () => {
   const {controller, timers} = admission(2)
-  controller.setTiles(tiles(3))
-  for (const key of ["t0", "t1", "t2"]) controller.setVisible(key, true)
-  assert.deepEqual(sorted(controller.live()), ["t0", "t1"])
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
 
   controller.setVisible("t0", false)
   assert.deepEqual(sorted(controller.live()), ["t0", "t1"], "still within grace")
 
   timers.fireAll()
-  assert.deepEqual(sorted(controller.live()), ["t1", "t2"])
+  assert.deepEqual(sorted(controller.live()), ["t1"])
+})
+
+test("with a budget of one, scrolling from A to B makes B live at once", () => {
+  const {controller, timers} = admission(1)
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  assert.deepEqual(sorted(controller.live()), ["t0"])
+
+  controller.setVisible("t1", true)
+  controller.setVisible("t0", false)
+  assert.deepEqual(sorted(controller.live()), ["t1"])
+  assert.equal(timers.size, 0, "the released tile's grace timer is cancelled")
+})
+
+test("a visible tile waiting for a slot takes the least recently focused off-screen tile's", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(3))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
+  controller.promote("t1")
+  controller.promote("t0")
+
+  controller.setVisible("t0", false)
+  controller.setVisible("t1", false)
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1"], "nothing is waiting, both keep their grace")
+
+  controller.setVisible("t2", true)
+  assert.deepEqual(sorted(controller.live()), ["t0", "t2"], "t1 was focused before t0")
 })
 
 test("returning to the screen within the grace period cancels the release", () => {
-  const {controller, timers} = admission(1)
+  const {controller, timers} = admission(2)
   controller.setTiles(tiles(2))
   controller.setVisible("t0", true)
   controller.setVisible("t1", true)
@@ -71,7 +99,7 @@ test("returning to the screen within the grace period cancels the release", () =
   controller.setVisible("t0", false)
   controller.setVisible("t0", true)
   assert.equal(timers.size, 0)
-  assert.deepEqual(sorted(controller.live()), ["t0"])
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1"])
 })
 
 test("promoting a poster tile demotes the least recently focused live tile", () => {
@@ -85,6 +113,19 @@ test("promoting a poster tile demotes the least recently focused live tile", () 
 
   controller.promote("t1")
   assert.deepEqual(sorted(controller.live()), ["t1", "t2"])
+})
+
+test("promoting a live tile the host refused demotes the least recently focused tile that plays", () => {
+  const {controller} = admission(3)
+  controller.setTiles(tiles(3))
+  for (const key of ["t0", "t1", "t2"]) controller.setVisible(key, true)
+  const refused = new Set(["t1", "t2"])
+
+  controller.promote("t2", (key) => refused.has(key))
+  assert.deepEqual(sorted(controller.live()), ["t1", "t2"], "t0 plays, so it yields; refused t1 is no victim")
+
+  controller.promote("t0")
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1", "t2"], "the freed slot is back for the next tile")
 })
 
 test("promotion never admits an ineligible or off-screen tile, or exceeds a zero budget", () => {
