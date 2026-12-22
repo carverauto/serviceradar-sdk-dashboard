@@ -71,8 +71,8 @@ export function createLiveAdmission({
     cancelGrace(key)
   }
 
-  const signature = () => `${[...live].sort().join("\n")}|${full()}`
-  const emit = () => onChange({live: new Set(live), full: full()})
+  const signature = () => JSON.stringify([[...live].sort(), full(), [...refused].sort()])
+  const emit = () => onChange({live: new Set(live), full: full(), refused: new Set(refused)})
 
   const admissible = (key) => !live.has(key) && !refused.has(key) && eligible.has(key) && visible.has(key)
 

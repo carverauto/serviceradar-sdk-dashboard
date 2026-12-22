@@ -1,5 +1,6 @@
 import {useCallback, useEffect, useMemo, useRef, useState} from "react"
 
+import {capabilityDeclared} from "./capability.js"
 import {useDashboardApi} from "./react.js"
 
 // Live behaviour for dashboards: plugin actions (`actions.invoke`), live OCSF
@@ -56,12 +57,6 @@ export function actionRequiresConfirmation(action) {
 
 function apiAllowed(section) {
   return Boolean(section && (typeof section.allowed !== "function" || section.allowed()))
-}
-
-// The manifest check. A host without `capabilityAllowed` is trusted to gate the
-// API itself (older hosts); a host that has it and says no is final.
-export function capabilityDeclared(api, capability) {
-  return typeof api?.capabilityAllowed !== "function" || api.capabilityAllowed(capability) === true
 }
 
 function capabilityError(api, sectionName, method, capability) {

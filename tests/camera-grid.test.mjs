@@ -97,6 +97,35 @@ test("a camera listed twice is admitted per tile and never opens past the budget
   })
 })
 
+test("camera keys that only look alike after a repeat never share a live slot", async () => {
+  await withDom(async (document) => {
+    const camera = fakeCameraApi({budget: 1})
+    const entry = (profile) => ({camera_source_id: "cam-1", stream_profile_id: profile, label: "Gate 1"})
+    const {container, root} = await mount(document, {camera}, {cameras: [entry("main"), entry("main"), entry("main#1")]})
+
+    assert.equal(container.querySelectorAll('[data-camera-source-id="cam-1"]').length, 3)
+    assert.equal(open(camera).length, 1)
+    root.unmount()
+  })
+})
+
+test("a tile refused as limited keeps its select-to-play label after a slot frees", async () => {
+  await withDom(async (document) => {
+    const camera = fakeCameraApi({budget: 2})
+    const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(2)})
+    const [refused, unauthorized] = camera.handles
+    refused.emit({state: "failed", reason: "live_budget_exhausted", message: "budget exhausted"})
+    await flush()
+    unauthorized.emit({state: "failed", reason: "permission_denied", message: "not allowed"})
+    await flush()
+
+    const tile = container.querySelector('[data-camera-source-id="cam-0"]')
+    assert.equal(tile.getAttribute("data-camera-standby"), "budget")
+    assert.match(tile.textContent, /select to play live/)
+    root.unmount()
+  })
+})
+
 test("the grid shows the host's error for a failed first page, and keeps the page when Next fails", async () => {
   await withDom(async (document) => {
     const refusal = Object.assign(new Error("camera sets are not available"), {code: "capability_denied"})

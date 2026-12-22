@@ -1,7 +1,8 @@
 import React, {useCallback, useEffect, useRef, useState} from "react"
 
 import {useDashboardApi} from "./react.js"
-import {DashboardCapabilityError, capabilityDeclared} from "./live.js"
+import {capabilityDeclared} from "./capability.js"
+import {DashboardCapabilityError} from "./live.js"
 
 // Camera views the host renders into an element the package supplies: saved
 // camera walls, recording playback and snapshot posters. The host owns the
