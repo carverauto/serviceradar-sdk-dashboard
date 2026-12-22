@@ -139,7 +139,6 @@ export function useCameraStream(camera, options = {}) {
   const enabled = options.enabled !== false && cameraLiveEligible(camera)
   const key = cameraKey(camera)
   const [snapshot, setSnapshot] = useState({state: CAMERA_STATES.IDLE, error: null, relaySessionId: null})
-  const [attempt, setAttempt] = useState(0)
   const elementRef = useRef(null)
   const controllerRef = useRef(null)
 
@@ -160,7 +159,7 @@ export function useCameraStream(camera, options = {}) {
     }
     // The key identifies the camera; the camera object itself may be recreated each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [api, key, enabled, attempt])
+  }, [api, key, enabled])
 
   const ref = useCallback((element) => {
     elementRef.current = element
@@ -168,9 +167,7 @@ export function useCameraStream(camera, options = {}) {
   }, [])
 
   const close = useCallback(() => controllerRef.current?.close(), [])
-  const retry = useCallback(() => setAttempt((count) => count + 1), [])
-
-  return {ref, ...snapshot, close, retry}
+  return {ref, ...snapshot, close}
 }
 
 const tileStyle = {

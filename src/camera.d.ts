@@ -104,8 +104,8 @@ export interface CameraLiveBudgetResult {
 
 /** A host-rendered view (wall, playback or poster) mounted into a package element. */
 export interface CameraViewHandle {
-  onState?(listener: (event: CameraViewEvent) => void): () => void
-  close?(): void
+  onState(listener: (event: CameraViewEvent) => void): () => void
+  close(): void
 }
 
 export interface CameraViewEvent {
@@ -132,11 +132,11 @@ export interface DashboardCameraApi {
   resolveSet?(request: CameraSetRequest): CameraSetPage | Promise<CameraSetPage>
   budget?(): CameraLiveBudgetResult | Promise<CameraLiveBudgetResult>
   /** Needs `camera.stream.view`. */
-  wall?(element: Element, wallId: string): CameraViewHandle | void
+  wall?(element: Element, wallId: string): CameraViewHandle
   /** Needs `camera.recordings.view`. */
-  playback?(element: Element, cameraSourceId: string, range: CameraPlaybackRangeIso): CameraViewHandle | void
+  playback?(element: Element, cameraSourceId: string, range: CameraPlaybackRangeIso): CameraViewHandle
   /** Needs `camera.snapshot.view`. */
-  snapshot?(element: Element, cameraSourceId: string): CameraViewHandle | void
+  snapshot?(element: Element, cameraSourceId: string): CameraViewHandle
 }
 
 export interface CameraStreamSnapshot {
@@ -169,8 +169,6 @@ export interface CameraStream extends CameraStreamSnapshot {
   /** Attach to the element the stream should render into. */
   ref: RefCallback<Element>
   close(): void
-  /** Closes the session and opens it again, as after a `limited` refusal. */
-  retry(): void
 }
 
 export function useCameraStream(camera: CameraRef | null | undefined, options?: {enabled?: boolean}): CameraStream
@@ -220,7 +218,7 @@ export interface CameraGridProps {
   tileStyle?: CSSProperties
   /** `cameraKey()` of the selected tile. */
   selectedKey?: string | null
-  /** Selecting a tile that is not live, or was refused as `limited`, also promotes it to live. */
+  /** Selecting a tile that is not live also promotes it to live. */
   onSelect?(camera: CameraRef): void
   renderOverlay?(camera: CameraRef, stream: CameraStream): ReactNode
 }

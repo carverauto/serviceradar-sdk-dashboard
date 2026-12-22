@@ -1,13 +1,22 @@
 // Live admission for camera grids: which tiles may hold a live session.
 //
 // A tile goes live only while it is eligible (it has a stream and the camera is
-// not missing), on screen, and inside the live budget. Tiles are admitted in
-// page order. A tile that scrolls off screen keeps its session for `graceMs`
+// not missing), on screen, and inside the grid's capacity. Tiles are admitted
+// in page order. A tile that scrolls off screen keeps its session for `graceMs`
 // so a short scroll does not reconnect, unless a visible tile is waiting for
 // its slot. `promote(key)` makes a visible tile live, demoting the least
-// recently focused live tile when the budget is full.
+// recently focused tile that holds a session when the capacity is full.
+//
+// The capacity starts at the live budget. A live tile the host refuses as
+// `limited` leaves the live set, and the capacity becomes the number of tiles
+// still holding a session (the rest of the budget is held elsewhere) until the
+// page or the budget changes. A live tile that ended without a session
+// (unauthorized, removed, failed...) stays live to show its state but holds no
+// slot and is never demoted.
 
 export const DEFAULT_RELEASE_GRACE_MS = 30_000
+
+const ENDED_STATES = new Set(["unauthorized", "removed", "unavailable", "failed", "closed"])
 
 export function createLiveAdmission({
   limit = 0,
@@ -18,9 +27,11 @@ export function createLiveAdmission({
 } = {}) {
   let order = []
   let budget = Math.max(0, Number(limit) || 0)
+  let capacity = budget
   const eligible = new Set()
   const visible = new Set()
   const live = new Set()
+  const ended = new Set()
   const focusedAt = new Map()
   const graceTimers = new Map()
   let clock = 0
@@ -35,11 +46,13 @@ export function createLiveAdmission({
 
   // A live tile that left the screen keeps its slot until its grace timer fires.
   const holdsSlot = (key) => eligible.has(key) && (visible.has(key) || graceTimers.has(key))
+  const holding = () => [...live].filter((key) => !ended.has(key)).length
+  const full = () => holding() >= capacity
 
   const leastRecentlyFocused = (candidate = () => true) => {
     let victim = null
     for (const key of live) {
-      if (!candidate(key)) continue
+      if (ended.has(key) || !candidate(key)) continue
       if (victim === null || (focusedAt.get(key) ?? 0) < (focusedAt.get(victim) ?? 0)) victim = key
     }
     return victim
@@ -47,35 +60,38 @@ export function createLiveAdmission({
 
   const demote = (key) => {
     live.delete(key)
+    ended.delete(key)
     cancelGrace(key)
   }
 
-  const recompute = () => {
-    const before = [...live].sort().join("\n")
+  const signature = () => `${[...live].sort().join("\n")}|${full()}`
+  const emit = () => onChange({live: new Set(live), full: full()})
 
+  const recompute = (before = signature()) => {
     for (const key of [...live]) {
-      if (!holdsSlot(key)) live.delete(key)
+      if (!holdsSlot(key)) demote(key)
     }
-    while (live.size > budget) demote(leastRecentlyFocused())
+    while (holding() > capacity) demote(leastRecentlyFocused())
     const waiting = order.filter((key) => !live.has(key) && eligible.has(key) && visible.has(key)).length
-    for (let free = budget - live.size; free < waiting; free += 1) {
+    for (let free = capacity - holding(); free < waiting; free += 1) {
       const offscreen = leastRecentlyFocused((key) => !visible.has(key))
       if (offscreen === null) break
       demote(offscreen)
     }
     for (const key of order) {
-      if (live.size >= budget) break
+      if (full()) break
       if (!live.has(key) && eligible.has(key) && visible.has(key)) {
         live.add(key)
         focus(key)
       }
     }
 
-    if ([...live].sort().join("\n") !== before) onChange(new Set(live))
+    if (signature() !== before) emit()
   }
 
   return {
     live: () => new Set(live),
+    full,
     // `tiles` is the page in display order: [{key, eligible}].
     setTiles(tiles) {
       order = tiles.map((tile) => tile.key)
@@ -85,10 +101,13 @@ export function createLiveAdmission({
       for (const key of [...visible]) if (!present.has(key)) visible.delete(key)
       for (const key of [...graceTimers.keys()]) if (!present.has(key)) cancelGrace(key)
       for (const key of [...focusedAt.keys()]) if (!present.has(key)) focusedAt.delete(key)
+      for (const key of [...ended]) if (!present.has(key)) ended.delete(key)
+      capacity = budget
       recompute()
     },
     setLimit(next) {
       budget = Math.max(0, Number(next) || 0)
+      capacity = budget
       recompute()
     },
     setVisible(key, isVisible) {
@@ -109,23 +128,34 @@ export function createLiveAdmission({
       }
       recompute()
     },
-    // `refused(key)` tells which live tiles the host refused as limited: they
-    // hold no session, so promoting one demotes a tile that really plays.
-    promote(key, refused = () => false) {
-      if (live.has(key) && !refused(key)) {
+    // The stream state of a tile; only live tiles count.
+    report(key, state) {
+      if (!live.has(key)) return
+      const before = signature()
+      if (state === "limited") {
+        demote(key)
+        capacity = holding()
+      } else if (ENDED_STATES.has(state)) {
+        ended.add(key)
+      } else {
+        ended.delete(key)
+      }
+      recompute(before)
+    },
+    promote(key) {
+      if (live.has(key)) {
         focus(key)
         return
       }
       if (!eligible.has(key) || !visible.has(key) || budget === 0) return
-      const playing = leastRecentlyFocused((other) => other !== key && !refused(other))
-      if (live.has(key)) {
-        if (playing !== null) demote(playing)
-      } else if (live.size >= budget) {
-        demote(playing ?? leastRecentlyFocused())
+      if (full()) {
+        const victim = leastRecentlyFocused()
+        if (victim !== null) demote(victim)
+        else capacity = Math.max(capacity, 1)
       }
       live.add(key)
       focus(key)
-      onChange(new Set(live))
+      emit()
     },
     dispose() {
       for (const key of [...graceTimers.keys()]) cancelGrace(key)

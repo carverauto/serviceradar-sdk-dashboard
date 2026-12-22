@@ -115,17 +115,69 @@ test("promoting a poster tile demotes the least recently focused live tile", () 
   assert.deepEqual(sorted(controller.live()), ["t1", "t2"])
 })
 
-test("promoting a live tile the host refused demotes the least recently focused tile that plays", () => {
-  const {controller} = admission(3)
-  controller.setTiles(tiles(3))
-  for (const key of ["t0", "t1", "t2"]) controller.setVisible(key, true)
-  const refused = new Set(["t1", "t2"])
+test("with one of two sessions held elsewhere, clicking posters always swaps with the playing tile", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
+  controller.report("t0", "playing")
+  controller.report("t1", "limited")
+  assert.deepEqual(sorted(controller.live()), ["t0"], "the refused tile goes back to its poster")
+  assert.equal(controller.full(), true)
 
-  controller.promote("t2", (key) => refused.has(key))
-  assert.deepEqual(sorted(controller.live()), ["t1", "t2"], "t0 plays, so it yields; refused t1 is no victim")
+  for (const key of ["t1", "t0", "t1"]) {
+    controller.promote(key)
+    assert.deepEqual(sorted(controller.live()), [key], `only ${key} holds a session`)
+    controller.report(key, "playing")
+  }
+})
 
-  controller.promote("t0")
-  assert.deepEqual(sorted(controller.live()), ["t0", "t1", "t2"], "the freed slot is back for the next tile")
+test("with every session held elsewhere, a click tries one tile", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
+  controller.report("t0", "limited")
+  controller.report("t1", "limited")
+  assert.deepEqual(sorted(controller.live()), [])
+
+  controller.promote("t1")
+  assert.deepEqual(sorted(controller.live()), ["t1"])
+  controller.report("t1", "limited")
+  assert.deepEqual(sorted(controller.live()), [])
+})
+
+test("a tile that ended without a session keeps showing but holds no slot and is never demoted", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(4))
+  for (const key of ["t0", "t1", "t2", "t3"]) controller.setVisible(key, true)
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1"])
+
+  controller.report("t0", "unauthorized")
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1", "t2"], "its slot goes to the next tile")
+
+  controller.promote("t3")
+  assert.deepEqual(sorted(controller.live()), ["t0", "t2", "t3"], "t1 yields, not the unauthorized t0")
+})
+
+test("nothing learned about one page's tiles carries over to the next", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
+  controller.report("t0", "unauthorized")
+  controller.report("t1", "limited")
+
+  controller.setTiles([{key: "n0", eligible: true}, {key: "n1", eligible: true}])
+  controller.setVisible("n0", true)
+  controller.setVisible("n1", true)
+  assert.deepEqual(sorted(controller.live()), ["n0", "n1"], "the capacity is the budget again")
+
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1"])
+  assert.equal(controller.full(), true, "t0 is no longer counted as ended")
 })
 
 test("promotion never admits an ineligible or off-screen tile, or exceeds a zero budget", () => {

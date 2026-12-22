@@ -62,23 +62,25 @@ test("on a host that issues no budget the grid streams at most nine tiles", asyn
   })
 })
 
-test("clicking a tile the server refused as limited demotes a playing tile and retries the open", async () => {
+test("with one of two sessions held elsewhere, clicking posters swaps with the playing tile, one open at a time", async () => {
   await withDom(async (document) => {
     const camera = fakeCameraApi({budget: 2})
     const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(2)})
-    const [playing, refused] = camera.handles
-    playing.emit({state: "playing"})
+    const tile = (id) => container.querySelector(`[data-camera-source-id="${id}"]`)
+    const [first, refused] = camera.handles
+    first.emit({state: "playing"})
     refused.emit({state: "failed", reason: "live_budget_exhausted", message: "budget exhausted"})
     await flush()
-    const tile = container.querySelector('[data-camera-source-id="cam-1"]')
-    assert.equal(tile.getAttribute("data-camera-state"), "limited")
+    assert.deepEqual(openIds(camera), ["cam-0"])
+    assert.equal(tile("cam-1").getAttribute("data-camera-standby"), "budget")
 
-    tile.click()
-    await flush()
-    assert.equal(playing.closed, true)
-    assert.equal(refused.closed, true)
-    assert.deepEqual(openIds(camera), ["cam-1"])
-    assert.equal(camera.handles.length, 3, "cam-1 opened again")
+    for (const id of ["cam-1", "cam-0", "cam-1"]) {
+      tile(id).click()
+      await flush()
+      assert.deepEqual(openIds(camera), [id])
+      camera.handles.at(-1).emit({state: "playing"})
+      await flush()
+    }
     root.unmount()
   })
 })

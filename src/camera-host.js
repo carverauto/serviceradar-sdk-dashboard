@@ -40,7 +40,7 @@ const VIEW_LABELS = {
   closed: "",
 }
 
-export function cameraViewStateLabel(state) {
+function cameraViewStateLabel(state) {
   return VIEW_LABELS[state] ?? ""
 }
 
@@ -50,7 +50,7 @@ function capabilityDeclared(api, capability) {
   return typeof api?.capabilityAllowed !== "function" || api.capabilityAllowed(capability) === true
 }
 
-export function cameraViewAvailable(api, method, capability) {
+function cameraViewAvailable(api, method, capability) {
   return capabilityDeclared(api, capability) && typeof api?.camera?.[method] === "function"
 }
 
@@ -76,7 +76,7 @@ const IDLE_SNAPSHOT = Object.freeze({state: CAMERA_VIEW_STATES.IDLE, error: null
 // Framework-free controller behind the host view hooks. `mount(element)`
 // calls `api.camera[method](element, ...args)` once; `onChange` receives
 // {state, error, detail} where detail is the host's latest state event.
-export function createCameraViewController({api, method, capability, args = [], onChange = () => {}}) {
+function createCameraViewController({api, method, capability, args = [], onChange = () => {}}) {
   let handle = null
   let unsubscribe = null
   let snapshot = IDLE_SNAPSHOT
@@ -104,12 +104,12 @@ export function createCameraViewController({api, method, capability, args = [], 
 
       update({state: CAMERA_VIEW_STATES.LOADING, error: null})
       try {
-        handle = api.camera[method](element, ...args) || null
+        handle = api.camera[method](element, ...args)
       } catch (error) {
         return refuse(error)
       }
 
-      unsubscribe = handle?.onState?.((event) => {
+      unsubscribe = handle.onState((event) => {
         const state = event?.state || CAMERA_VIEW_STATES.LOADING
         const failed = state === CAMERA_VIEW_STATES.FAILED || state === CAMERA_VIEW_STATES.UNAUTHORIZED
         update({
@@ -117,12 +117,12 @@ export function createCameraViewController({api, method, capability, args = [], 
           error: failed || event?.message ? {code: event?.reason || state, message: event?.message || ""} : null,
           detail: event || null,
         })
-      }) || null
+      })
     },
     close() {
       unsubscribe?.()
       unsubscribe = null
-      handle?.close?.()
+      handle?.close()
       handle = null
       snapshot = {state: CAMERA_VIEW_STATES.CLOSED, error: null, detail: null}
       onChange(snapshot)
@@ -162,10 +162,6 @@ function useCameraView({method, capability, args, key, enabled}) {
 
 export function useCameraSnapshotAvailable() {
   return cameraViewAvailable(useDashboardApi(), "snapshot", CAMERA_SNAPSHOT_VIEW_CAPABILITY)
-}
-
-export function useCameraPlaybackAvailable() {
-  return cameraViewAvailable(useDashboardApi(), "playback", CAMERA_RECORDINGS_VIEW_CAPABILITY)
 }
 
 export function useCameraPoster(cameraSourceId, options = {}) {

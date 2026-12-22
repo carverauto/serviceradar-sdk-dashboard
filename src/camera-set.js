@@ -15,7 +15,7 @@ function positiveInteger(value) {
   return Number.isInteger(number) && number > 0 ? number : null
 }
 
-export function cameraSetError(code, message) {
+function cameraSetError(code, message) {
   const error = new Error(message)
   error.name = "DashboardCameraError"
   error.code = code

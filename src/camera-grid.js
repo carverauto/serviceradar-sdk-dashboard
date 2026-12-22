@@ -1,7 +1,7 @@
 import React, {useCallback, useEffect, useMemo, useRef, useState} from "react"
 
 import {useDashboardApi} from "./react.js"
-import {CAMERA_STATES, CameraTile, DEFAULT_MAX_CAMERA_TILES, cameraKey, cameraLiveEligible} from "./camera-stream.js"
+import {CameraTile, DEFAULT_MAX_CAMERA_TILES, cameraKey, cameraLiveEligible} from "./camera-stream.js"
 import {DEFAULT_CAMERA_PAGE_SIZE, useCameraLiveBudget, useCameraSet} from "./camera-set.js"
 import {DEFAULT_RELEASE_GRACE_MS, createLiveAdmission} from "./camera-admission.js"
 
@@ -49,11 +49,12 @@ function useListPages(cameras, pageSize) {
 // Wires createLiveAdmission to the page's tiles, the budget and an
 // IntersectionObserver. Without IntersectionObserver every tile counts as
 // visible. `tiles` must keep its identity while the page is unchanged.
-// Returns the live keys, a stable ref callback per tile and promote.
+// Returns the live keys, whether the capacity is full, a stable ref callback
+// per tile, promote and report (a tile's stream state).
 function useLiveTiles(tiles, limit, graceMs) {
-  const [live, setLive] = useState(() => new Set())
+  const [admitted, setAdmitted] = useState(() => ({live: new Set(), full: limit === 0}))
   const admissionRef = useRef(null)
-  if (admissionRef.current === null) admissionRef.current = createLiveAdmission({limit, graceMs, onChange: setLive})
+  if (admissionRef.current === null) admissionRef.current = createLiveAdmission({limit, graceMs, onChange: setAdmitted})
   const admission = admissionRef.current
 
   const observerRef = useRef(null)
@@ -115,7 +116,12 @@ function useLiveTiles(tiles, limit, graceMs) {
     [admission]
   )
 
-  return {live, tileRef, promote: (key, refused) => admission.promote(key, refused)}
+  return {
+    ...admitted,
+    tileRef,
+    promote: (key) => admission.promote(key),
+    report: (key, state) => admission.report(key, state),
+  }
 }
 
 const pagerStyle = {
@@ -179,15 +185,12 @@ export function CameraGrid({
   // until the page's cameras or their eligibility actually change.
   const tileDigest = JSON.stringify(page.cameras.map((camera) => [cameraKey(camera), cameraLiveEligible(camera)]))
   const tiles = useMemo(() => JSON.parse(tileDigest).map(([key, eligible]) => ({key, eligible})), [tileDigest])
-  const {live, tileRef, promote} = useLiveTiles(tiles, limit, releaseGraceMs)
+  const {live, full, tileRef, promote, report} = useLiveTiles(tiles, limit, releaseGraceMs)
   const columnCount = columns || cameraGridColumns(page.cameras.length)
-  // Live tiles the host refused as limited, with their streams to retry.
-  const limitedRef = useRef(new Map())
-  const refused = (key) => limitedRef.current.has(key)
 
   const standby = (camera, key) => {
     if (live.has(key) || !cameraLiveEligible(camera) || limit === 0) return null
-    return live.size >= limit ? "budget" : "offscreen"
+    return full ? "budget" : "offscreen"
   }
 
   const grid = React.createElement(
@@ -218,14 +221,9 @@ export function CameraGrid({
           standby: standby(camera, key),
           style: {aspectRatio: "16 / 9", cursor: "pointer", ...tileStyle},
           selected: selectedKey != null && selectedKey === key,
-          onStateChange: (state, stream) => {
-            if (state === CAMERA_STATES.LIMITED) limitedRef.current.set(key, stream)
-            else limitedRef.current.delete(key)
-          },
+          onStateChange: (state) => report(key, state),
           onSelect: (selected) => {
-            const limited = limitedRef.current.get(key)
-            promote(key, refused)
-            if (limited && live.has(key)) limited.retry()
+            promote(key)
             onSelect?.(selected)
           },
         },

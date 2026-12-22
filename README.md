@@ -846,8 +846,10 @@ function TerminalCameras({selected, onSelect}) {
 - Every tile on the page renders. A tile that is off screen or over budget
   shows the camera's poster (with `camera.snapshot.view`) or a placeholder.
   Clicking it promotes it to live and demotes the least recently focused live
-  tile; clicking a tile the server refused as `limited` does the same and
-  retries it. A tile scrolled off screen keeps its session for
+  tile. A tile the server refuses as `limited` goes back to its poster, and
+  the grid holds no more live tiles than it has sessions until the page or
+  the budget changes, so clicking a poster then swaps it with a playing tile.
+  A tile scrolled off screen keeps its session for
   `releaseGraceMs` (30 s) before releasing it, unless a visible tile is
   waiting for its slot; changing page releases at once.
 - Missing cameras (the vendor stopped reporting them) are listed with
@@ -863,7 +865,7 @@ function TerminalCameras({selected, onSelect}) {
 - The host authorizes every relay request with the viewer's own camera
   permission; the capability only lets the package ask.
 - `useCameraStream(camera, {enabled})` returns `{ref, state, error,
-  relaySessionId, close, retry}` for custom tiles, and `createCameraStreamController`
+  relaySessionId, close}` for custom tiles, and `createCameraStreamController`
   is the framework-free core behind it.
 - In the local harness, tiles render a generated test pattern so camera
   dashboards run without a live ServiceRadar.
