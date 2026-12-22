@@ -10,9 +10,8 @@ import {DEFAULT_MAX_CAMERA_TILES} from "./camera-stream.js"
 
 export const DEFAULT_CAMERA_PAGE_SIZE = 9
 
-function positiveInteger(value) {
-  const number = Number(value)
-  return Number.isInteger(number) && number > 0 ? number : null
+export function positiveInteger(value) {
+  return Number.isInteger(value) && value > 0 ? value : null
 }
 
 function cameraSetError(code, message) {

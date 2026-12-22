@@ -180,6 +180,52 @@ test("nothing learned about one page's tiles carries over to the next", () => {
   assert.equal(controller.full(), true, "t0 is no longer counted as ended")
 })
 
+test("a try made while every session is held elsewhere that ends admits nobody else", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(3))
+  for (const key of ["t0", "t1", "t2"]) controller.setVisible(key, true)
+  controller.report("t0", "limited")
+  controller.report("t1", "limited")
+  assert.deepEqual(sorted(controller.live()), [])
+
+  controller.promote("t1")
+  controller.report("t1", "requesting")
+  controller.report("t1", "unauthorized")
+  assert.deepEqual(sorted(controller.live()), ["t1"], "t1 shows its state; no other poster opens")
+
+  controller.promote("t2")
+  controller.report("t2", "playing")
+  controller.promote("t0")
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1"], "a try that plays holds one slot, which t0 takes by swap")
+})
+
+test("disabling the grid releases every tile, ended ones included, so re-enabling opens them again", () => {
+  const {controller} = admission(2)
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  controller.setVisible("t1", true)
+  controller.report("t0", "failed")
+
+  controller.setLimit(0)
+  assert.deepEqual(sorted(controller.live()), [])
+
+  controller.setLimit(2)
+  assert.deepEqual(sorted(controller.live()), ["t0", "t1"])
+  assert.equal(controller.full(), true, "t0 holds a slot again")
+})
+
+test("raising the limit without changing the live tiles reports that the budget has room", () => {
+  const changes = []
+  const controller = createLiveAdmission({limit: 1, graceMs: 1000, onChange: (change) => changes.push(change)})
+  controller.setTiles(tiles(2))
+  controller.setVisible("t0", true)
+  assert.equal(changes.at(-1).full, true)
+
+  controller.setLimit(2)
+  assert.deepEqual(sorted(changes.at(-1).live), ["t0"])
+  assert.equal(changes.at(-1).full, false)
+})
+
 test("promotion never admits an ineligible or off-screen tile, or exceeds a zero budget", () => {
   const {controller} = admission(1)
   controller.setTiles(tiles(3, [1]))

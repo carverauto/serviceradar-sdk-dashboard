@@ -17,6 +17,7 @@
 export const DEFAULT_RELEASE_GRACE_MS = 30_000
 
 const ENDED_STATES = new Set(["unauthorized", "removed", "unavailable", "failed", "closed"])
+const OPENING_STATES = new Set(["idle", "requesting"])
 
 export function createLiveAdmission({
   limit = 0,
@@ -32,6 +33,9 @@ export function createLiveAdmission({
   const visible = new Set()
   const live = new Set()
   const ended = new Set()
+  // A tile clicked while every session is held elsewhere; it holds no slot
+  // until it shows it got a session.
+  let trying = null
   const focusedAt = new Map()
   const graceTimers = new Map()
   let clock = 0
@@ -46,13 +50,13 @@ export function createLiveAdmission({
 
   // A live tile that left the screen keeps its slot until its grace timer fires.
   const holdsSlot = (key) => eligible.has(key) && (visible.has(key) || graceTimers.has(key))
-  const holding = () => [...live].filter((key) => !ended.has(key)).length
+  const holding = () => [...live].filter((key) => !ended.has(key) && key !== trying).length
   const full = () => holding() >= capacity
 
   const leastRecentlyFocused = (candidate = () => true) => {
     let victim = null
     for (const key of live) {
-      if (ended.has(key) || !candidate(key)) continue
+      if (ended.has(key) || key === trying || !candidate(key)) continue
       if (victim === null || (focusedAt.get(key) ?? 0) < (focusedAt.get(victim) ?? 0)) victim = key
     }
     return victim
@@ -61,6 +65,7 @@ export function createLiveAdmission({
   const demote = (key) => {
     live.delete(key)
     ended.delete(key)
+    if (key === trying) trying = null
     cancelGrace(key)
   }
 
@@ -94,6 +99,7 @@ export function createLiveAdmission({
     full,
     // `tiles` is the page in display order: [{key, eligible}].
     setTiles(tiles) {
+      const before = signature()
       order = tiles.map((tile) => tile.key)
       const present = new Set(order)
       eligible.clear()
@@ -103,12 +109,16 @@ export function createLiveAdmission({
       for (const key of [...focusedAt.keys()]) if (!present.has(key)) focusedAt.delete(key)
       for (const key of [...ended]) if (!present.has(key)) ended.delete(key)
       capacity = budget
-      recompute()
+      trying = null
+      recompute(before)
     },
     setLimit(next) {
+      const before = signature()
       budget = Math.max(0, Number(next) || 0)
       capacity = budget
-      recompute()
+      trying = null
+      if (budget === 0) for (const key of [...live]) demote(key)
+      recompute(before)
     },
     setVisible(key, isVisible) {
       if (isVisible) {
@@ -137,8 +147,13 @@ export function createLiveAdmission({
         capacity = holding()
       } else if (ENDED_STATES.has(state)) {
         ended.add(key)
+        if (key === trying) trying = null
       } else {
         ended.delete(key)
+        if (key === trying && !OPENING_STATES.has(state)) {
+          trying = null
+          capacity = Math.max(capacity, holding())
+        }
       }
       recompute(before)
     },
@@ -151,7 +166,10 @@ export function createLiveAdmission({
       if (full()) {
         const victim = leastRecentlyFocused()
         if (victim !== null) demote(victim)
-        else capacity = Math.max(capacity, 1)
+        else {
+          if (trying !== null) demote(trying)
+          trying = key
+        }
       }
       live.add(key)
       focus(key)

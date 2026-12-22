@@ -85,6 +85,18 @@ test("with one of two sessions held elsewhere, clicking posters swaps with the p
   })
 })
 
+test("a camera listed twice is admitted per tile and never opens past the budget", async () => {
+  await withDom(async (document) => {
+    const camera = fakeCameraApi({budget: 1})
+    const [entry] = inventedCameras(1)
+    const {container, root} = await mount(document, {camera}, {cameras: [entry, entry]})
+
+    assert.equal(container.querySelectorAll('[data-camera-source-id="cam-0"]').length, 2)
+    assert.equal(open(camera).length, 1)
+    root.unmount()
+  })
+})
+
 test("the grid shows the host's error for a failed first page, and keeps the page when Next fails", async () => {
   await withDom(async (document) => {
     const refusal = Object.assign(new Error("camera sets are not available"), {code: "capability_denied"})

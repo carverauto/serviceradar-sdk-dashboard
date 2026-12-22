@@ -2,7 +2,7 @@ import React, {useCallback, useEffect, useMemo, useRef, useState} from "react"
 
 import {useDashboardApi} from "./react.js"
 import {CameraTile, DEFAULT_MAX_CAMERA_TILES, cameraKey, cameraLiveEligible} from "./camera-stream.js"
-import {DEFAULT_CAMERA_PAGE_SIZE, useCameraLiveBudget, useCameraSet} from "./camera-set.js"
+import {DEFAULT_CAMERA_PAGE_SIZE, positiveInteger, useCameraLiveBudget, useCameraSet} from "./camera-set.js"
 import {DEFAULT_RELEASE_GRACE_MS, createLiveAdmission} from "./camera-admission.js"
 
 // A paged camera grid that never holds more live sessions than the viewer's
@@ -14,11 +14,6 @@ import {DEFAULT_RELEASE_GRACE_MS, createLiveAdmission} from "./camera-admission.
 export function cameraGridColumns(count) {
   if (count <= 1) return 1
   return Math.ceil(Math.sqrt(count))
-}
-
-function positiveInteger(value) {
-  const number = Number(value)
-  return Number.isInteger(number) && number > 0 ? number : null
 }
 
 function nonNegativeInteger(value) {
@@ -168,9 +163,8 @@ export function CameraGrid({
   const api = useDashboardApi()
   const fromHost = (typeof query === "string" && query.trim() !== "") || (wallId != null && wallId !== "")
   // A `cameras` list without `pageSize` keeps the 0.5 limit: at most nine tiles.
-  const listLimit = Math.min(
-    nonNegativeInteger(maxTiles) ?? nonNegativeInteger(api?.camera?.maxSessions) ?? DEFAULT_MAX_CAMERA_TILES,
-    DEFAULT_MAX_CAMERA_TILES
+  const listLimit = Math.floor(
+    Math.max(0, Math.min(maxTiles ?? api?.camera?.maxSessions ?? DEFAULT_MAX_CAMERA_TILES, DEFAULT_MAX_CAMERA_TILES))
   )
   const size = positiveInteger(pageSize) ?? (fromHost ? DEFAULT_CAMERA_PAGE_SIZE : listLimit)
   const hostPage = useCameraSet({query, wallId, panelId, pageSize: size, enabled: fromHost})
@@ -182,8 +176,17 @@ export function CameraGrid({
   const limit = enabled ? Math.min(budget.limit, cap ?? budget.limit) : 0
 
   // A list page is re-sliced on every render; the digest keeps `tiles` stable
-  // until the page's cameras or their eligibility actually change.
-  const tileDigest = JSON.stringify(page.cameras.map((camera) => [cameraKey(camera), cameraLiveEligible(camera)]))
+  // until the page's cameras or their eligibility actually change. A camera
+  // listed twice gets a key per occurrence, so each tile is admitted on its own.
+  const seen = new Map()
+  const tileDigest = JSON.stringify(
+    page.cameras.map((camera) => {
+      const base = cameraKey(camera)
+      const occurrence = seen.get(base) ?? 0
+      seen.set(base, occurrence + 1)
+      return [occurrence === 0 ? base : `${base}#${occurrence}`, cameraLiveEligible(camera)]
+    })
+  )
   const tiles = useMemo(() => JSON.parse(tileDigest).map(([key, eligible]) => ({key, eligible})), [tileDigest])
   const {live, full, tileRef, promote, report} = useLiveTiles(tiles, limit, releaseGraceMs)
   const columnCount = columns || cameraGridColumns(page.cameras.length)
@@ -209,8 +212,8 @@ export function CameraGrid({
       "data-camera-grid-budget": limit,
       "data-camera-grid-loading": page.loading ? "true" : undefined,
     },
-    page.cameras.map((camera) => {
-      const key = cameraKey(camera)
+    page.cameras.map((camera, index) => {
+      const key = tiles[index].key
       return React.createElement(
         CameraTile,
         {
@@ -220,7 +223,7 @@ export function CameraGrid({
           enabled: live.has(key),
           standby: standby(camera, key),
           style: {aspectRatio: "16 / 9", cursor: "pointer", ...tileStyle},
-          selected: selectedKey != null && selectedKey === key,
+          selected: selectedKey != null && selectedKey === cameraKey(camera),
           onStateChange: (state) => report(key, state),
           onSelect: (selected) => {
             promote(key)
