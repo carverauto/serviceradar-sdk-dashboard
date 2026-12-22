@@ -1021,6 +1021,206 @@ function RebootButton({action, deviceUid}) {
   `confirmationId`.
 - Actions without `requires_confirmation` dispatch immediately, as before.
 
+## Mobile Views (`./mobile`)
+
+The ServiceRadar apps cannot run a dashboard's renderer. A package can ship a
+mobile view beside it: a description of panels and maps that the iOS and Android
+apps draw themselves. Without one, the app opens the dashboard in the phone's
+browser.
+
+A mobile view is data, not code. The helpers return the plain JSON that is stored
+as `mobile_view` in the manifest, so a WASM package can also write that JSON by
+hand. Panels name the package's own `data_frames`, so the phone and the web show
+the same rows, whichever encoding the web version uses.
+
+### A complete map
+
+`dashboard.config.mjs` declares the frames and points at the view:
+
+```js
+import {defineDashboardConfig} from "@carverauto/serviceradar-dashboard-sdk/config"
+
+const siteFields = ["site_code", "name", "region", "longitude", "latitude", "ap_count", "down_count"]
+
+export default defineDashboardConfig({
+  manifest: {
+    id: "com.example.wifi-sites",
+    name: "Wi-Fi sites",
+    version: "1.1.0",
+    capabilities: ["srql.execute", "map.basemap.read"],
+    data_frames: [
+      {id: "sites_up", query: "in:wifi_sites down_count:0", encoding: "arrow_ipc", limit: 5000, fields: siteFields},
+      {id: "sites_down", query: "in:wifi_sites down_count:>0", encoding: "arrow_ipc", limit: 5000, fields: siteFields},
+      {
+        id: "controllers",
+        query: "in:wifi_controllers time:last_24h",
+        limit: 2000,
+        fields: ["device_uid", "hostname", "model", "psu_status", "region", "longitude", "latitude"],
+      },
+    ],
+    renderer: {
+      kind: "browser_module",
+      interface_version: "dashboard-browser-module-v1",
+      entrypoint: "mountDashboard",
+      trust: "trusted",
+    },
+  },
+  mobile: "src/mobile-view.mjs",
+})
+```
+
+`src/mobile-view.mjs` is the whole phone version:
+
+<!-- tests/mobile-readme.test.mjs runs this block. -->
+```js
+import {
+  byNumber,
+  byValue,
+  defineMobileView,
+  device,
+  map,
+  scatter,
+  stat,
+  table,
+  text,
+} from "@carverauto/serviceradar-dashboard-sdk/mobile"
+
+const region = {region: "$region"}
+const position = ["longitude", "latitude"]
+const sheet = {title: "name", fields: ["site_code", "ap_count", "down_count"]}
+
+export default defineMobileView({
+  variables: {
+    region: {label: "Region", type: "string", options: ["east", "west"], default: ""},
+  },
+  panels: [
+    stat("Access points down", {frame: "sites_down", where: region, value: "down_count", aggregate: "sum"}),
+    map("Sites", {
+      layers: [
+        scatter("up", {
+          frame: "sites_up",
+          where: region,
+          position,
+          color: "ok",
+          radius: byNumber("ap_count", {min: 5, max: 24}),
+          cluster: {disableAtZoom: 7, sum: ["ap_count"]},
+          sheet,
+        }),
+        scatter("down", {
+          frame: "sites_down",
+          where: region,
+          position,
+          color: "critical",
+          radius: byNumber("ap_count", {min: 5, max: 24}),
+          cluster: {disableAtZoom: 7, sum: ["down_count"], color: "critical"},
+          sheet,
+        }),
+        scatter("controllers", {
+          frame: "controllers",
+          where: region,
+          minZoom: 7,
+          position,
+          color: byValue("psu_status", {ok: "ok", failed: "critical"}, "unknown"),
+          radius: 6,
+          sheet: {title: "hostname", fields: ["model", "psu_status"], link: device("device_uid")},
+        }),
+        text("codes", {frame: "sites_down", where: region, minZoom: 5, position, text: "site_code"}),
+      ],
+    }),
+    table("Sites with access points down", {
+      frame: "sites_down",
+      where: region,
+      columns: ["name", {field: "down_count", label: "Down"}],
+    }),
+  ],
+})
+```
+
+- `where` adds filters to a frame's query for the phone only. `"$region"` is the
+  variable's current value. An empty value adds no filter, so `default: ""` starts
+  with all regions; without `default` the first option is used.
+- A frame used by a map must declare `limit`, at most 20,000. When the query has
+  more rows, the app says that not all points are shown.
+- Colours are `ok`, `warning`, `critical`, `unknown`, `brand`, `ink` and `muted`,
+  which follow the app's theme, or `{light: "#1b5e20", dark: "#81c784"}`.
+- A helper throws a `TypeError` that names the option when one is missing or
+  misspelt. `serviceradar-cli dashboard validate` then checks the frames, fields,
+  variables and limits.
+
+`mobile` also takes the view object itself, or the path of a `.json` file. A
+dashboard exported from the web editor is such a file and works unchanged.
+
+Servers refuse manifest keys they do not know. For a server that does not support
+mobile views, build with `serviceradar-cli dashboard build --no-mobile-view`. A new
+or changed mobile view needs a new package version, even when the renderer is the
+same.
+
+### Helpers
+
+| Helper | Options besides the common ones |
+| --- | --- |
+| `stat`, `count` | `value`, `aggregate`, `label`, `unit` |
+| `gauge`, `availability` | `numerator` and `denominator`, or `value` with `labelField`; `label`, `unit`, `thresholds` |
+| `lineChart`, `areaChart` | `time`, `value`, `unit` |
+| `barChart`, `categoryChart` | `labelField`, `value`, `unit` |
+| `statusList` | `labelField`, `status`, `value` |
+| `pivot` | `row`, `column`, `value`, `aggregate` |
+| `table` | `columns` |
+| `map` | `layers`, `fit`, `view` |
+| `scatter` | `position`, `color`, `radius`, `cluster` |
+| `text` | `position`, `text`, `size`, `color` |
+| `line`, `arc` | `sourcePosition`, `targetPosition`, `width`, `color` |
+
+Every panel except `map` takes `caption` and either `frame` (with an optional
+`where`) or `query`, an SRQL query of its own. Every map layer takes `frame`,
+`where`, `minZoom`, `maxZoom` and `sheet`. In `label` you write text; `labelField`
+names a field. For panel settings without a helper option, such as a trend query,
+put the panel's JSON from an exported dashboard into `panels`.
+
+Limits: 24 panels, 6 layers per map, 20,000 points per layer.
+
+### What a mobile view cannot do
+
+- Run code: no React, no event handlers, no accessor functions such as
+  `getFillColor: (site) => ...`, and no calls through `./proxy`.
+- Draw polygons, images, floor plans, icons, animation, or arcs that change colour.
+- Offer custom popups, dragging or drawing. A tap opens the layer's `sheet`, which
+  can link to a device, an alert or a dashboard.
+- Use Mapbox styles. The background is the app's own outline map, or the tile
+  source an administrator has set.
+- Read an instance setting that holds a credential or an upstream address.
+
+### Moving a JavaScript calculation into SRQL
+
+What the web version computes from its rows has to come from the query. Often the
+web version can then use the same frame and drop its own calculation.
+
+| In the renderer | In the mobile view |
+| --- | --- |
+| `rows.filter((row) => row.region === region)` | `where: {region: "$region"}` with a variable |
+| Rows counted per type with `reduce` | `query: "in:devices stats:count() as total by type"` |
+| Sorted, then `slice(0, 10)` | `sort:total:desc limit:10` in the query |
+| Points grouped by hour | `in:flows time:last_24h bucket:1h agg:sum value_field:bytes_total` |
+| A total over all rows | `stat(..., {value: "down_count", aggregate: "sum"})` |
+| A total per cluster | `cluster: {sum: ["down_count"]}` |
+| `available / total` | `availability(..., {numerator: "available", denominator: "total"})` |
+| A colour looked up by status | `color: byValue("status", {up: "ok", down: "critical"})` |
+| A size computed from a number | `radius: byNumber("ap_count", {min: 5, max: 24, scale: 2})` |
+
+A colour chosen by a condition needs one frame per outcome, because SRQL has no
+conditional expression. This accessor
+
+```js
+getFillColor: (site) => (site.down_count > 0 ? RED : GREEN)
+```
+
+becomes the two frames of the example above, `in:wifi_sites down_count:>0` and
+`in:wifi_sites down_count:0`, each drawn by its own layer in one colour. Rows
+without a value match neither filter.
+
+If SRQL cannot express a calculation, leave that panel out of the mobile view. The
+app always offers to open the full dashboard in the browser.
+
 ## Lower-Level Surfaces
 
 Trusted browser modules can render deck.gl maps directly because the host passes
