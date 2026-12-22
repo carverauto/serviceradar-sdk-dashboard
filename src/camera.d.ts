@@ -122,7 +122,7 @@ export interface CameraPlaybackRangeIso {
   end: string | null
 }
 
-/** Host camera API, present when the package declares `camera.stream.view`. */
+/** Host camera API. Live streams require `camera.stream.view`. */
 export interface DashboardCameraApi {
   /** Concurrent sessions one renderer may hold. */
   readonly maxSessions: number
@@ -218,7 +218,7 @@ export interface CameraGridProps {
   tileStyle?: CSSProperties
   /** `cameraKey()` of the selected tile. */
   selectedKey?: string | null
-  /** Selecting a tile that is not live also promotes it to live. */
+  /** Selecting a visible, eligible standby tile requests a live slot. */
   onSelect?(camera: CameraRef): void
   renderOverlay?(camera: CameraRef, stream: CameraStream): ReactNode
 }
