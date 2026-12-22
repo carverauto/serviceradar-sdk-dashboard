@@ -53,6 +53,17 @@ function eventState(event) {
   return cameraRefusalState(event.reason)
 }
 
+// States a host handle never recovers from; the SDK closes the handle at once
+// so it no longer counts against the session cap, and keeps showing the state.
+const TERMINAL_STATES = new Set([
+  CAMERA_STATES.UNAUTHORIZED,
+  CAMERA_STATES.LIMITED,
+  CAMERA_STATES.UNAVAILABLE,
+  CAMERA_STATES.REMOVED,
+  CAMERA_STATES.FAILED,
+  CAMERA_STATES.CLOSED,
+])
+
 export function cameraKey(camera) {
   return `${camera?.camera_source_id || ""}:${camera?.stream_profile_id || ""}`
 }
@@ -76,6 +87,15 @@ export function createCameraStreamController({api, camera, onChange = () => {}})
     onChange(snapshot)
   }
 
+  const release = () => {
+    const current = handle
+    const stop = unsubscribe
+    handle = null
+    unsubscribe = null
+    stop?.()
+    current?.close()
+  }
+
   const open = () => {
     if (handle || !cameraLiveEligible(camera)) return
 
@@ -96,14 +116,24 @@ export function createCameraStreamController({api, camera, onChange = () => {}})
       return
     }
 
-    unsubscribe = handle.onState((event) => {
-      update({
-        state: eventState(event),
+    const current = handle
+    const stop = current.onState((event) => {
+      if (handle !== current) return
+      const state = eventState(event)
+      const next = {
+        state,
         error: event?.message ? {code: event.reason || event.state, message: event.message} : null,
-        relaySessionId: event?.relay_session_id ?? handle?.relaySessionId ?? null,
-      })
+        relaySessionId: event?.relay_session_id ?? current.relaySessionId ?? null,
+      }
+      if (TERMINAL_STATES.has(state)) release()
+      update(next)
     })
 
+    if (handle !== current) {
+      stop?.()
+      return
+    }
+    unsubscribe = stop
     if (element) handle.attach(element)
   }
 
@@ -117,10 +147,7 @@ export function createCameraStreamController({api, camera, onChange = () => {}})
     },
     open,
     close() {
-      if (unsubscribe) unsubscribe()
-      unsubscribe = null
-      if (handle) handle.close()
-      handle = null
+      release()
       element = null
       snapshot = {state: CAMERA_STATES.CLOSED, error: null, relaySessionId: null}
       onChange(snapshot)

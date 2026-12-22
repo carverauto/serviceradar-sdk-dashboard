@@ -187,7 +187,7 @@ export function CameraGrid({
       const base = JSON.stringify(stream)
       const occurrence = seen.get(base) ?? 0
       seen.set(base, occurrence + 1)
-      return [JSON.stringify([...stream, occurrence]), cameraLiveEligible(camera)]
+      return [JSON.stringify([page.pageIndex, ...stream, occurrence]), cameraLiveEligible(camera)]
     })
   )
   const tiles = useMemo(() => JSON.parse(tileDigest).map(([key, eligible]) => ({key, eligible})), [tileDigest])

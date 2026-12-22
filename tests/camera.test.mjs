@@ -87,6 +87,30 @@ test("controller maps refusals the host reports after open to tile states", () =
   }
 })
 
+test("controller closes a handle the host fails while subscribing, and keeps the failure", () => {
+  const handle = {
+    closed: false,
+    unsubscribed: false,
+    attach() {},
+    onState(listener) {
+      listener({state: "unauthorized", message: "not allowed"})
+      return () => {
+        this.unsubscribed = true
+      }
+    },
+    close() {
+      this.closed = true
+    },
+  }
+  const controller = createCameraStreamController({api: {camera: {open: () => handle}}, camera})
+  controller.open()
+
+  assert.equal(handle.closed, true)
+  assert.equal(handle.unsubscribed, true)
+  assert.equal(controller.snapshot.state, CAMERA_STATES.UNAUTHORIZED)
+  assert.equal(controller.snapshot.error.message, "not allowed")
+})
+
 test("controller reports an unavailable host without a camera API", () => {
   const controller = createCameraStreamController({api: {}, camera})
   controller.open()

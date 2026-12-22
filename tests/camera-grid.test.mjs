@@ -99,12 +99,48 @@ test("a camera listed twice is admitted per tile and never opens past the budget
 
 test("camera keys that only look alike after a repeat never share a live slot", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({budget: 1})
+    const camera = fakeCameraApi({budget: 2})
     const entry = (profile) => ({camera_source_id: "cam-1", stream_profile_id: profile, label: "Gate 1"})
     const {container, root} = await mount(document, {camera}, {cameras: [entry("main"), entry("main"), entry("main#1")]})
 
     assert.equal(container.querySelectorAll('[data-camera-source-id="cam-1"]').length, 3)
-    assert.equal(open(camera).length, 1)
+    assert.deepEqual(
+      open(camera).map((handle) => handle.request.stream_profile_id),
+      ["main", "main"],
+      "the two main tiles take the budget; main#1 waits"
+    )
+    root.unmount()
+  })
+})
+
+test("a stream that fails releases its host session at once, keeps showing the failure and frees its slot", async () => {
+  await withDom(async (document) => {
+    const camera = fakeCameraApi({budget: 1})
+    const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(2)})
+    assert.deepEqual(openIds(camera), ["cam-0"])
+
+    camera.handles[0].emit({state: "failed", reason: "permission_denied", message: "not allowed"})
+    await flush()
+    assert.equal(camera.handles[0].closed, true)
+    assert.equal(container.querySelector('[data-camera-source-id="cam-0"]').getAttribute("data-camera-state"), "unauthorized")
+    assert.deepEqual(openIds(camera), ["cam-1"])
+    assert.equal(camera.activeCount(), 1)
+    root.unmount()
+  })
+})
+
+test("the same cameras on the next page start with a fresh budget", async () => {
+  await withDom(async (document) => {
+    const camera = fakeCameraApi({budget: 1})
+    const [entry] = inventedCameras(1)
+    const {container, root} = await mount(document, {camera}, {cameras: [entry, entry], pageSize: 1})
+    camera.handles[0].emit({state: "failed", reason: "live_budget_exhausted", message: "budget exhausted"})
+    await flush()
+    assert.deepEqual(openIds(camera), [])
+
+    ;[...container.querySelectorAll("button")].find((button) => button.textContent === "Next").click()
+    await flush()
+    assert.deepEqual(openIds(camera), ["cam-0"])
     root.unmount()
   })
 })
