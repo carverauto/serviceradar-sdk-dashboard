@@ -55,23 +55,42 @@ function colorLiteral(where, name, value) {
   return {light: value.light, dark: value.dark}
 }
 
-export function byValue(field, map, defaultColor) {
-  checkName("byValue", "field", field)
-  if (!isObject(map) || Object.keys(map).length === 0) {
-    throw new TypeError("byValue: map must name a colour for at least one value")
+function checkRuleField(where, rule) {
+  if (typeof rule.field !== "string" || rule.field === "") {
+    throw new TypeError(`${where}: option "field" must be a non-empty string`)
   }
-  return {by: "value", field, map, default: defaultColor}
+}
+
+function checkColorRule(where, rule) {
+  checkOptions(where, rule, ["by", "field", "map", "default"])
+  checkRuleField(where, rule)
+  if (!isObject(rule.map) || Object.keys(rule.map).length === 0) {
+    throw new TypeError(`${where}: option "map" must name a colour for at least one value`)
+  }
+}
+
+function checkSizeRule(where, rule) {
+  checkOptions(where, rule, ["by", "field", "min", "max", "scale", "sqrt"])
+  checkRuleField(where, rule)
+}
+
+export function byValue(field, map, defaultColor) {
+  const rule = {by: "value", field, map, default: defaultColor}
+  checkColorRule("byValue", rule)
+  return rule
 }
 
 export function byNumber(field, options = {}) {
-  checkName("byNumber", "field", field)
   checkOptions("byNumber", options, ["min", "max", "scale", "sqrt"])
-  return {by: "number", field, ...options}
+  const rule = {by: "number", field, ...options}
+  checkSizeRule("byNumber", rule)
+  return rule
 }
 
 function color(where, key, value) {
   if (value === undefined) return {}
   if (value?.by !== "value") return {[key]: colorLiteral(where, "color", value)}
+  checkColorRule(`${where}: color`, value)
 
   const map = {}
   for (const [name, literal] of Object.entries(value.map)) {
@@ -90,6 +109,7 @@ function radius(where, value) {
   if (value?.by !== "number") {
     throw new TypeError(`${where}: option "radius" must be a number or byNumber(field)`)
   }
+  checkSizeRule(`${where}: radius`, value)
   return rename(value, {
     field: "radius_field",
     min: "radius_min",

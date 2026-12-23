@@ -256,6 +256,42 @@ test("a colour rule and a size rule cannot be swapped or replaced by code", () =
   )
 })
 
+test("hand-written colour and size rules are checked like byValue and byNumber", () => {
+  const scatterWith = (options) => () => scatter("s", {...layerOptions, ...options})
+  const cases = [
+    [scatterWith({color: {by: "value", field: "status", map: {up: "ok"}, defaultColor: "muted"}}), 'scatter("s"): color', '"defaultColor"'],
+    [scatterWith({color: {by: "value", map: {up: "ok"}}}), 'scatter("s"): color', '"field"'],
+    [scatterWith({color: {by: "value", field: "", map: {up: "ok"}}}), 'scatter("s"): color', '"field"'],
+    [scatterWith({color: {by: "value", field: "status"}}), 'scatter("s"): color', '"map"'],
+    [scatterWith({color: {by: "value", field: "status", map: {}}}), 'scatter("s"): color', '"map"'],
+    [scatterWith({color: {by: "value", field: "status", map: ["ok"]}}), 'scatter("s"): color', '"map"'],
+    [() => text("t", {...layerOptions, text: "name", color: {by: "value", field: "status", map: "ok"}}), 'text("t"): color', '"map"'],
+    [() => line("l", {frame: "links", sourcePosition: position, targetPosition: position, color: {by: "value", field: "s"}}), 'line("l"): color', '"map"'],
+    [scatterWith({radius: {by: "number", field: "ap_count", maximum: 24}}), 'scatter("s"): radius', '"maximum"'],
+    [scatterWith({radius: {by: "number"}}), 'scatter("s"): radius', '"field"'],
+    [scatterWith({radius: {by: "number", field: ""}}), 'scatter("s"): radius', '"field"'],
+    [() => byValue("", {up: "ok"}), "byValue", '"field"'],
+    [() => byNumber(""), "byNumber", '"field"'],
+  ]
+  for (const [run, ...parts] of cases) throwsTypeError(run, ...parts)
+
+  const written = scatter("s", {
+    ...layerOptions,
+    color: {by: "value", field: "status", map: {up: "ok"}, default: "muted"},
+    radius: {by: "number", field: "ap_count", min: 4, max: 30},
+  })
+  assert.equal(written.fill_color_field, "status")
+  assert.deepEqual(written.fill_color_map, {up: "ok"})
+  assert.equal(written.default_fill_color, "muted")
+  assert.equal(written.radius_field, "ap_count")
+  assert.equal(written.radius_min, 4)
+  assert.equal(written.radius_max, 30)
+  assert.deepEqual(
+    written,
+    scatter("s", {...layerOptions, color: byValue("status", {up: "ok"}, "muted"), radius: byNumber("ap_count", {min: 4, max: 30})}),
+  )
+})
+
 test("code and values JSON cannot hold are refused with their path", () => {
   const view = (layer) => () => defineMobileView({panels: [map("Sites", {layers: [scatter("s", layer)]})]})
   throwsTypeError(view({frame: "sites", position: (site) => site.position}), "panels[0].layers[0].position", "function")
