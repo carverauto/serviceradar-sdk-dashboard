@@ -82,7 +82,6 @@ test("a host refusal reported after mount becomes the view state", async () => {
     ["permission_denied", "unauthorized"],
     ["camera_retired", "removed"],
     ["session_limit", "limited"],
-    ["session_limit", "limited"],
   ]) {
     await withDom(async (document) => {
       const camera = fakeCameraApi()

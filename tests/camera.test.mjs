@@ -61,7 +61,6 @@ test("controller maps host errors to tile states", () => {
   for (const [code, state] of [
     ["permission_denied", CAMERA_STATES.UNAUTHORIZED],
     ["session_limit", CAMERA_STATES.LIMITED],
-    ["session_limit", CAMERA_STATES.LIMITED],
     ["capability_denied", CAMERA_STATES.UNAVAILABLE],
     ["something_else", CAMERA_STATES.FAILED],
   ]) {
