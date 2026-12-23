@@ -81,7 +81,7 @@ test("a host refusal reported after mount becomes the view state", async () => {
   for (const [reason, state] of [
     ["permission_denied", "unauthorized"],
     ["camera_retired", "removed"],
-    ["live_budget_exhausted", "limited"],
+    ["session_limit", "limited"],
     ["session_limit", "limited"],
   ]) {
     await withDom(async (document) => {
@@ -104,7 +104,7 @@ test("a host refusal reported after mount becomes the view state", async () => {
 
 test("a wall the host refuses at once for too many live sessions shows limited", async () => {
   await withDom(async (document) => {
-    const refusal = Object.assign(new Error("too many live sessions"), {code: "live_budget_exhausted"})
+    const refusal = Object.assign(new Error("too many live sessions"), {code: "session_limit"})
     const camera = {
       wall() {
         throw refusal

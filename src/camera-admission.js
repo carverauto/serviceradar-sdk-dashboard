@@ -7,10 +7,11 @@
 // its slot. `promote(key)` makes a visible tile live, demoting the least
 // recently focused tile that holds a session when the capacity is full.
 //
-// The capacity starts at the live budget. A live tile the host refuses as
+// The capacity starts at the grid's limit, which is unbounded unless the package
+// or an older host sets one. A live tile the host refuses as
 // `limited` leaves the live set, and the capacity becomes the number of tiles
-// still holding a session (the rest of the budget is held elsewhere) until the
-// page or the budget changes. A live tile that ended without a session
+// still holding a session (the other sessions are held elsewhere) until the
+// page or the limit changes. A live tile that ended without a session
 // (unauthorized, removed, failed...) stays live to show its state but holds no
 // slot and is never demoted.
 
@@ -28,8 +29,8 @@ export function createLiveAdmission({
   clearTimer = (id) => globalThis.clearTimeout(id),
 } = {}) {
   let order = []
-  let budget = Math.max(0, Number(limit) || 0)
-  let capacity = budget
+  let maxLive = Math.max(0, Number(limit) || 0)
+  let capacity = maxLive
   const eligible = new Set()
   const visible = new Set()
   const live = new Set()
@@ -113,18 +114,18 @@ export function createLiveAdmission({
       for (const key of [...graceTimers.keys()]) if (!present.has(key)) cancelGrace(key)
       for (const key of [...focusedAt.keys()]) if (!present.has(key)) focusedAt.delete(key)
       for (const key of [...ended]) if (!present.has(key)) ended.delete(key)
-      capacity = budget
+      capacity = maxLive
       trying = null
       refused.clear()
       recompute(before)
     },
     setLimit(next) {
       const before = signature()
-      budget = Math.max(0, Number(next) || 0)
-      capacity = budget
+      maxLive = Math.max(0, Number(next) || 0)
+      capacity = maxLive
       trying = null
       refused.clear()
-      if (budget === 0) for (const key of [...live]) demote(key)
+      if (maxLive === 0) for (const key of [...live]) demote(key)
       recompute(before)
     },
     setVisible(key, isVisible) {
@@ -170,7 +171,7 @@ export function createLiveAdmission({
         focus(key)
         return
       }
-      if (!eligible.has(key) || !visible.has(key) || budget === 0) return
+      if (!eligible.has(key) || !visible.has(key) || maxLive === 0) return
       refused.delete(key)
       if (full()) {
         const victim = leastRecentlyFocused()

@@ -22,9 +22,9 @@ const open = (camera) => camera.handles.filter((handle) => !handle.closed)
 const openIds = (camera) => open(camera).map((handle) => handle.request.camera_source_id)
 const posters = (camera) => camera.views.filter((view) => view.method === "snapshot" && !view.closed)
 
-test("a 36-camera page under a host budget of 16 streams 16 tiles and shows posters for the rest", async () => {
+test("a 36-camera page on an older host with a cap of 16 streams 16 tiles and shows posters for the rest", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({cameras: inventedCameras(36), budget: 16, maxSessions: 64})
+    const camera = fakeCameraApi({cameras: inventedCameras(36), maxSessions: 16})
     const {container, root} = await mount(document, dashboardApi(camera, CAPABILITIES), {
       query: "in:cameras group:T1",
       pageSize: 36,
@@ -38,7 +38,7 @@ test("a 36-camera page under a host budget of 16 streams 16 tiles and shows post
     const posterIds = posters(camera).map((view) => view.args[0])
     assert.equal(posterIds.length, 20)
     assert.ok(posterIds.every((id) => !openIds(camera).includes(id)), "live tiles do not hold posters")
-    assert.equal(container.querySelectorAll('[data-camera-standby="budget"]').length, 20)
+    assert.equal(container.querySelectorAll('[data-camera-standby="waiting"]').length, 20)
 
     container.querySelector('[data-camera-source-id="cam-30"]').click()
     await flush()
@@ -52,27 +52,42 @@ test("a 36-camera page under a host budget of 16 streams 16 tiles and shows post
   })
 })
 
-test("on a host that issues no budget the grid streams at most nine tiles", async () => {
+test("every tile on screen streams, however many there are", async () => {
   await withDom(async (document) => {
     const camera = fakeCameraApi()
-    const {root} = await mount(document, {camera}, {cameras: inventedCameras(12), pageSize: 12})
+    const {root} = await mount(document, {camera}, {cameras: inventedCameras(100), pageSize: 100})
 
-    assert.equal(open(camera).length, 9)
+    assert.equal(open(camera).length, 100)
     root.unmount()
+  })
+})
+
+test("a host that reports no session cap at all does not limit the grid, and maxLive still does", async () => {
+  await withDom(async (document) => {
+    const camera = fakeCameraApi({maxSessions: undefined})
+    delete camera.maxSessions
+    const all = await mount(document, {camera}, {cameras: inventedCameras(20), pageSize: 20})
+    assert.equal(open(camera).length, 20)
+    all.root.unmount()
+    await flush()
+
+    const some = await mount(document, {camera}, {cameras: inventedCameras(20), pageSize: 20, maxLive: 4})
+    assert.equal(open(camera).length, 4)
+    some.root.unmount()
   })
 })
 
 test("with one of two sessions held elsewhere, clicking posters swaps with the playing tile, one open at a time", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({budget: 2})
+    const camera = fakeCameraApi({maxSessions: 2})
     const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(2)})
     const tile = (id) => container.querySelector(`[data-camera-source-id="${id}"]`)
     const [first, refused] = camera.handles
     first.emit({state: "playing"})
-    refused.emit({state: "failed", reason: "live_budget_exhausted", message: "budget exhausted"})
+    refused.emit({state: "failed", reason: "session_limit", message: "too many sessions"})
     await flush()
     assert.deepEqual(openIds(camera), ["cam-0"])
-    assert.equal(tile("cam-1").getAttribute("data-camera-standby"), "budget")
+    assert.equal(tile("cam-1").getAttribute("data-camera-standby"), "waiting")
 
     for (const id of ["cam-1", "cam-0", "cam-1"]) {
       tile(id).click()
@@ -85,9 +100,9 @@ test("with one of two sessions held elsewhere, clicking posters swaps with the p
   })
 })
 
-test("a camera listed twice is admitted per tile and never opens past the budget", async () => {
+test("a camera listed twice is admitted per tile and never opens past the cap", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({budget: 1})
+    const camera = fakeCameraApi({maxSessions: 1})
     const [entry] = inventedCameras(1)
     const {container, root} = await mount(document, {camera}, {cameras: [entry, entry]})
 
@@ -99,7 +114,7 @@ test("a camera listed twice is admitted per tile and never opens past the budget
 
 test("camera keys that only look alike after a repeat never share a live slot", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({budget: 2})
+    const camera = fakeCameraApi({maxSessions: 2})
     const entry = (profile) => ({camera_source_id: "cam-1", stream_profile_id: profile, label: "Gate 1"})
     const {container, root} = await mount(document, {camera}, {cameras: [entry("main"), entry("main"), entry("main#1")]})
 
@@ -107,7 +122,7 @@ test("camera keys that only look alike after a repeat never share a live slot", 
     assert.deepEqual(
       open(camera).map((handle) => handle.request.stream_profile_id),
       ["main", "main"],
-      "the two main tiles take the budget; main#1 waits"
+      "the two main tiles take both sessions; main#1 waits"
     )
     root.unmount()
   })
@@ -115,7 +130,7 @@ test("camera keys that only look alike after a repeat never share a live slot", 
 
 test("a stream that fails releases its host session at once, keeps showing the failure and frees its slot", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({budget: 1})
+    const camera = fakeCameraApi({maxSessions: 1})
     const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(2)})
     assert.deepEqual(openIds(camera), ["cam-0"])
 
@@ -129,12 +144,12 @@ test("a stream that fails releases its host session at once, keeps showing the f
   })
 })
 
-test("the same cameras on the next page start with a fresh budget", async () => {
+test("the same cameras on the next page start with every session free", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({budget: 1})
+    const camera = fakeCameraApi({maxSessions: 1})
     const [entry] = inventedCameras(1)
     const {container, root} = await mount(document, {camera}, {cameras: [entry, entry], pageSize: 1})
-    camera.handles[0].emit({state: "failed", reason: "live_budget_exhausted", message: "budget exhausted"})
+    camera.handles[0].emit({state: "failed", reason: "session_limit", message: "too many sessions"})
     await flush()
     assert.deepEqual(openIds(camera), [])
 
@@ -147,17 +162,17 @@ test("the same cameras on the next page start with a fresh budget", async () => 
 
 test("a tile refused as limited keeps its select-to-play label after a slot frees", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({budget: 2})
+    const camera = fakeCameraApi({maxSessions: 2})
     const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(2)})
     const [refused, unauthorized] = camera.handles
-    refused.emit({state: "failed", reason: "live_budget_exhausted", message: "budget exhausted"})
+    refused.emit({state: "failed", reason: "session_limit", message: "too many sessions"})
     await flush()
     unauthorized.emit({state: "failed", reason: "permission_denied", message: "not allowed"})
     await flush()
 
     const tile = container.querySelector('[data-camera-source-id="cam-0"]')
-    assert.equal(tile.getAttribute("data-camera-standby"), "budget")
-    assert.match(tile.textContent, /select to play live/)
+    assert.equal(tile.getAttribute("data-camera-standby"), "waiting")
+    assert.match(tile.textContent, /Select to play live/)
     root.unmount()
   })
 })
@@ -169,7 +184,7 @@ test("the grid shows the host's error for a failed first page, and keeps the pag
     assert.match(first.querySelector('[role="alert"]').textContent, /no camera.resolveSet/)
     firstRoot.unmount()
 
-    const camera = fakeCameraApi({cameras: inventedCameras(12), budget: 0})
+    const camera = fakeCameraApi({cameras: inventedCameras(12), maxSessions: 0})
     const resolve = camera.resolveSet
     camera.resolveSet = (request) => (request.page.cursor ? Promise.reject(refusal) : resolve(request))
     const {container, root} = await mount(document, {camera}, {query: "in:cameras", pageSize: 9})
@@ -186,7 +201,7 @@ test("the grid shows the host's error for a failed first page, and keeps the pag
 
 test("paging fetches the next page from the host and moves the live sessions with it", async () => {
   await withDom(async (document) => {
-    const camera = fakeCameraApi({cameras: inventedCameras(20, {missing: [10]}), budget: 16})
+    const camera = fakeCameraApi({cameras: inventedCameras(20, {missing: [10]}), maxSessions: 16})
     const {container, root} = await mount(document, dashboardApi(camera, CAPABILITIES), {wallId: "wall-1", pageSize: 9})
 
     assert.deepEqual(openIds(camera), inventedCameras(9).map((entry) => entry.camera_source_id))
@@ -228,7 +243,7 @@ test("only tiles in the viewport go live, and a tile that leaves it is released 
 
   try {
     await withDom(async (document) => {
-      const camera = fakeCameraApi({budget: 16})
+      const camera = fakeCameraApi({maxSessions: 16})
       const {container, root} = await mount(document, {camera}, {cameras: inventedCameras(6), releaseGraceMs: 20})
       const tile = (id) => container.querySelector(`[data-camera-source-id="${id}"]`)
       const report = (id, isIntersecting) => observers[0].callback([{target: tile(id), isIntersecting}])

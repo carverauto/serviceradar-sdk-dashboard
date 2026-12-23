@@ -1,9 +1,8 @@
 import {useEffect, useMemo, useRef, useState} from "react"
 
 import {useDashboardApi} from "./react.js"
-import {DEFAULT_MAX_CAMERA_TILES} from "./camera-stream.js"
 
-// Camera sets and the live budget. The host evaluates an `in:cameras` query or
+// Camera sets. The host evaluates an `in:cameras` query or
 // a saved wall on the server with the viewer's permissions and returns one page
 // at a time; the SDK never asks for the whole estate. Retired cameras are never
 // returned; missing ones are, with `lifecycle_state: "missing"`.
@@ -164,56 +163,8 @@ export function nonNegativeInteger(value) {
   return Number.isInteger(value) && value >= 0 ? value : null
 }
 
-// The host's per-renderer session cap; zero is a cap.
-function rendererCap(api) {
-  return nonNegativeInteger(api?.camera?.maxSessions)
-}
-
-// Without an issued budget: nine live tiles, or fewer if the renderer allows fewer.
-function fallbackLimit(api) {
-  return Math.min(DEFAULT_MAX_CAMERA_TILES, rendererCap(api) ?? DEFAULT_MAX_CAMERA_TILES)
-}
-
-// Resolves the viewer's live budget: `{limit, source, error}`. `source` is
-// "host" when `api.camera.budget()` issued it and "fallback" otherwise. The
-// limit never exceeds the host's per-renderer `maxSessions`.
-export function readCameraLiveBudget(api) {
-  const fallback = fallbackLimit(api)
-  if (typeof api?.camera?.budget !== "function") {
-    return Promise.resolve({limit: fallback, source: "fallback", error: null})
-  }
-
-  return Promise.resolve()
-    .then(() => api.camera.budget())
-    .then((budget) => {
-      const limit = nonNegativeInteger(budget?.limit)
-      if (limit === null) return {limit: fallback, source: "fallback", error: null}
-      const cap = rendererCap(api)
-      return {limit: cap == null ? limit : Math.min(limit, cap), source: "host", error: null}
-    })
-    .catch((error) => ({limit: fallback, source: "fallback", error}))
-}
-
-// Live budget for React. While a host budget is loading the limit is 0, so no
-// tile goes live on a guess.
-export function useCameraLiveBudget() {
-  const api = useDashboardApi()
-  const hostBudget = typeof api?.camera?.budget === "function"
-  const [budget, setBudget] = useState(() =>
-    hostBudget
-      ? {limit: 0, source: "host", error: null, loading: true}
-      : {limit: fallbackLimit(api), source: "fallback", error: null, loading: false}
-  )
-
-  useEffect(() => {
-    let cancelled = false
-    readCameraLiveBudget(api).then((next) => {
-      if (!cancelled) setBudget({...next, loading: false})
-    })
-    return () => {
-      cancelled = true
-    }
-  }, [api])
-
-  return budget
+// How many live sessions the host lets one renderer hold; zero is a cap. A
+// current host has no cap. Older hosts refuse sessions past `maxSessions`.
+export function hostSessionCap(api) {
+  return nonNegativeInteger(api?.camera?.maxSessions) ?? Infinity
 }
