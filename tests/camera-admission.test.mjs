@@ -41,7 +41,7 @@ function admission(limit, timers = manualTimers()) {
 
 const sorted = (set) => [...set].sort()
 
-test("admits visible eligible tiles in page order up to the budget", () => {
+test("admits visible eligible tiles in page order up to the limit", () => {
   const {controller} = admission(3)
   controller.setTiles(tiles(6, [1]))
   for (let index = 0; index < 6; index += 1) controller.setVisible(`t${index}`, true)
@@ -49,7 +49,7 @@ test("admits visible eligible tiles in page order up to the budget", () => {
   assert.deepEqual(sorted(controller.live()), ["t0", "t2", "t3"])
 })
 
-test("with spare budget a tile that leaves the screen keeps its slot for the grace period, then yields it", () => {
+test("with spare capacity a tile that leaves the screen keeps its slot for the grace period, then yields it", () => {
   const {controller, timers} = admission(2)
   controller.setTiles(tiles(2))
   controller.setVisible("t0", true)
@@ -62,7 +62,7 @@ test("with spare budget a tile that leaves the screen keeps its slot for the gra
   assert.deepEqual(sorted(controller.live()), ["t1"])
 })
 
-test("with a budget of one, scrolling from A to B makes B live at once", () => {
+test("with a limit of one, scrolling from A to B makes B live at once", () => {
   const {controller, timers} = admission(1)
   controller.setTiles(tiles(2))
   controller.setVisible("t0", true)
@@ -171,7 +171,7 @@ test("nothing learned about one page's tiles carries over to the next", () => {
   controller.setTiles([{key: "n0", eligible: true}, {key: "n1", eligible: true}])
   controller.setVisible("n0", true)
   controller.setVisible("n1", true)
-  assert.deepEqual(sorted(controller.live()), ["n0", "n1"], "the capacity is the budget again")
+  assert.deepEqual(sorted(controller.live()), ["n0", "n1"], "the capacity is the limit again")
 
   controller.setTiles(tiles(2))
   controller.setVisible("t0", true)
@@ -214,7 +214,7 @@ test("disabling the grid releases every tile, ended ones included, so re-enablin
   assert.equal(controller.full(), true, "t0 holds a slot again")
 })
 
-test("raising the limit without changing the live tiles reports that the budget has room", () => {
+test("raising the limit without changing the live tiles reports that the grid has room", () => {
   const changes = []
   const controller = createLiveAdmission({limit: 1, graceMs: 1000, onChange: (change) => changes.push(change)})
   controller.setTiles(tiles(2))
@@ -240,7 +240,7 @@ test("a tile refused as limited stays a poster when a slot frees later on the pa
   assert.deepEqual(sorted(controller.live()), ["t0", "t1"])
 })
 
-test("promotion never admits an ineligible or off-screen tile, or exceeds a zero budget", () => {
+test("promotion never admits an ineligible or off-screen tile, or exceeds a zero limit", () => {
   const {controller} = admission(1)
   controller.setTiles(tiles(3, [1]))
   controller.setVisible("t0", true)
@@ -255,7 +255,7 @@ test("promotion never admits an ineligible or off-screen tile, or exceeds a zero
   assert.deepEqual(sorted(controller.live()), [])
 })
 
-test("lowering the budget demotes, and a new page drops tiles that left it", () => {
+test("lowering the limit demotes, and a new page drops tiles that left it", () => {
   const {controller, timers} = admission(3)
   controller.setTiles(tiles(3))
   for (const key of ["t0", "t1", "t2"]) controller.setVisible(key, true)

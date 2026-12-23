@@ -5,7 +5,7 @@ import type {DashboardApi} from "./react.js"
 export const CAMERA_STREAM_VIEW_CAPABILITY: "camera.stream.view"
 export const CAMERA_RECORDINGS_VIEW_CAPABILITY: "camera.recordings.view"
 export const CAMERA_SNAPSHOT_VIEW_CAPABILITY: "camera.snapshot.view"
-/** Live tiles allowed when the host issues no live budget. */
+/** Tiles per page when a grid names no `pageSize`. */
 export const DEFAULT_MAX_CAMERA_TILES: 9
 
 export type CameraState =
@@ -54,7 +54,6 @@ export type CameraApiErrorCode =
   | "capability_denied"
   | "permission_denied"
   | "session_limit"
-  | "live_budget_exhausted"
   | "camera_retired"
   | "invalid_request"
 
@@ -96,12 +95,6 @@ export interface CameraSetPage {
   total_count?: number
 }
 
-/** `api.camera.budget()` result: the viewer's live session limit. */
-export interface CameraLiveBudgetResult {
-  limit: number
-  [key: string]: unknown
-}
-
 /** A host-rendered view (wall, playback or poster) mounted into a package element. */
 export interface CameraViewHandle {
   onState(listener: (event: CameraViewEvent) => void): () => void
@@ -124,13 +117,12 @@ export interface CameraPlaybackRangeIso {
 
 /** Host camera API. Live streams require `camera.stream.view`. */
 export interface DashboardCameraApi {
-  /** Concurrent sessions one renderer may hold. */
+  /** Concurrent sessions one renderer may hold; `Infinity` on a host without a cap. */
   readonly maxSessions: number
   allowed(): boolean
   open(request: {camera_source_id: string; stream_profile_id: string; label?: string}): DashboardCameraHandle
   activeCount(): number
   resolveSet?(request: CameraSetRequest): CameraSetPage | Promise<CameraSetPage>
-  budget?(): CameraLiveBudgetResult | Promise<CameraLiveBudgetResult>
   /** Needs `camera.stream.view`. */
   wall?(element: Element, wallId: string): CameraViewHandle
   /** Needs `camera.recordings.view`. */
@@ -173,7 +165,7 @@ export interface CameraStream extends CameraStreamSnapshot {
 
 export function useCameraStream(camera: CameraRef | null | undefined, options?: {enabled?: boolean}): CameraStream
 
-export type CameraTileStandby = "offscreen" | "budget" | "missing"
+export type CameraTileStandby = "offscreen" | "waiting" | "missing"
 
 export interface CameraTileProps {
   camera: CameraRef
@@ -202,11 +194,11 @@ export interface CameraGridProps {
   wallId?: string
   /** One camera grid of a wall with several. */
   panelId?: string
-  /** Tiles per page. Default 9; a `cameras` list without it shows at most nine (see `maxTiles`). */
+  /** Tiles per page. Default 9; a `cameras` list without it shows at most nine per page (see `maxTiles`). */
   pageSize?: number
-  /** A `cameras` list without `pageSize`: tiles per page, at most nine (default `api.camera.maxSessions`). */
+  /** A `cameras` list without `pageSize`: tiles per page, at most nine (the default). */
   maxTiles?: number
-  /** Live tiles this grid may hold, within the viewer's live budget; split the budget between grids with it. */
+  /** Live tiles this grid may hold. Default: every tile on screen. */
   maxLive?: number
   /** How long a live tile that scrolled off screen keeps its session (30 s) while no visible tile waits for it. Read on mount. */
   releaseGraceMs?: number
@@ -252,16 +244,6 @@ export interface CameraSet extends CameraSetState {
 }
 
 export function useCameraSet(options: CameraSetOptions): CameraSet
-
-export interface CameraLiveBudget {
-  limit: number
-  /** "host" when `api.camera.budget()` issued it; "fallback" means nine, or `maxSessions` if lower. */
-  source: "host" | "fallback"
-  error: unknown
-}
-
-/** `limit` is 0 while a host budget is loading. */
-export function useCameraLiveBudget(): CameraLiveBudget & {loading: boolean}
 
 export type CameraViewState =
   | "idle"

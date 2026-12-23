@@ -838,16 +838,14 @@ function TerminalCameras({selected, onSelect}) {
   `<CameraGrid key={set.pageIndex} cameras={set.cameras} pageSize={set.pageSize} />`.
   This keeps the grid on a single local page and releases the previous page's
   streams even when cameras repeat.
-- The grid opens streams for visible tiles up to the lower of the viewer's
-  budget (`api.camera.budget()`) and the renderer cap (`api.camera.maxSessions`).
-  Without an issued budget, the grid uses nine before applying the cap.
-- `maxLive` caps one grid's live tiles. Every grid on a dashboard draws on the
-  same viewer budget, so give each grid a share with `maxLive`.
+- The grid opens a stream for every tile on screen. `maxLive` caps one grid's
+  live tiles if you want fewer. An older host that reports a finite
+  `api.camera.maxSessions` caps them too.
 - Every tile on the page renders. A waiting tile shows the camera's poster
   (with `camera.snapshot.view`) or a placeholder. Clicking a visible, eligible
   tile requests a live slot, demoting the least recently focused stream if
-  necessary. If the host returns `limited`, the grid lowers its capacity and
-  leaves the tile on standby. Click the tile to retry. A page or budget
+  necessary. If an older host returns `limited`, the grid lowers its capacity and
+  leaves the tile on standby. Click the tile to retry. A page or limit
   change resets the learned limit.
   A tile scrolled off screen keeps its session for
   `releaseGraceMs` (30 s) before releasing it, unless a visible tile is
@@ -860,8 +858,8 @@ function TerminalCameras({selected, onSelect}) {
   while the tile continues to show the failure.
 - Tile states include `idle`, `requesting`, `connecting`, `activating` (relay still starting),
   `playing`, `suspended` (tab hidden; the host resumes on return),
-  `unauthorized` (viewer lacks camera permission), `limited` (`session_limit` or
-  `live_budget_exhausted`), `unavailable` (package or host without the camera
+  `unauthorized` (viewer lacks camera permission), `limited` (an older host's
+  `session_limit`), `unavailable` (package or host without the camera
   API), `removed` (the camera was removed), `failed`, `closed`.
 - The host authorizes every relay request with the viewer's own camera
   permission; the capability only lets the package ask.
@@ -912,7 +910,7 @@ function Terminal() {
   next, prev, reload}`. The host evaluates the query with the viewer's
   permissions. Changing the query, wall, panel or page size resets paging.
 - `<CameraWall wallId>` renders a saved camera wall exactly as `/cameras` does
-  (grid, paging, tours, live budget, posters). Unmounting it closes every
+  (grid, paging, tours, posters). Unmounting it closes every
   session it opened. It needs `camera.stream.view`.
 - `<CameraPlayback cameraSourceId start end>` and
   `useCameraPlayback(cameraSourceId, {start, end})` render the host's timeline
@@ -922,8 +920,6 @@ function Terminal() {
 - `<CameraPoster cameraSourceId>` shows the camera's latest still with its
   capture time. It needs `camera.snapshot.view`. With that capability,
   `CameraTile` shows the poster whenever it is not playing.
-- `useCameraLiveBudget()` returns `{limit, source, loading, error}` (`source` is
-  `"host"` or `"fallback"`).
 - When the manifest check denies a wall, playback or poster capability, the
   SDK skips that host mount and reports `unavailable`. Older hosts without a
   manifest check enforce capabilities themselves. The SDK closes each view's

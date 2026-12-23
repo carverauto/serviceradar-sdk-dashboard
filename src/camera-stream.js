@@ -237,11 +237,11 @@ const labelStyle = {
   pointerEvents: "none",
 }
 
-// Why a grid tile is not live: off screen, over the live budget, or a camera
+// Why a grid tile is not live: off screen, past the grid's limit, or a camera
 // the vendor stopped reporting (missing cameras never take a live slot).
 const STANDBY_LABELS = {
   offscreen: "",
-  budget: "Live budget reached - select to play live",
+  waiting: "Select to play live",
   missing: "Camera missing",
 }
 

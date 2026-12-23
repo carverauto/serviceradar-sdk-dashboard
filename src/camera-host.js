@@ -57,7 +57,6 @@ export function cameraRefusalState(code) {
     case "permission_denied":
       return "unauthorized"
     case "session_limit":
-    case "live_budget_exhausted":
       return "limited"
     case "camera_retired":
       return "removed"
@@ -266,7 +265,7 @@ export function CameraPlayback({cameraSourceId, start, end, enabled = true, clas
 }
 
 // A saved camera wall rendered by the host with its own grid, paging, tours,
-// live budget and posters. Unmounting closes every session the wall opened.
+// and posters. Unmounting closes every session the wall opened.
 export function CameraWall({wallId, enabled = true, className, style, children}) {
   const view = useCameraWall(wallId, {enabled})
   return hostView(view, {kind: "wall", id: wallId, className, style: {minHeight: "12rem", ...style}, children})

@@ -4,18 +4,18 @@ import {useDashboardApi} from "./react.js"
 import {CameraTile, DEFAULT_MAX_CAMERA_TILES, cameraKey, cameraLiveEligible} from "./camera-stream.js"
 import {
   DEFAULT_CAMERA_PAGE_SIZE,
+  hostSessionCap,
   nonNegativeInteger,
   positiveInteger,
-  useCameraLiveBudget,
   useCameraSet,
 } from "./camera-set.js"
 import {DEFAULT_RELEASE_GRACE_MS, createLiveAdmission} from "./camera-admission.js"
 
-// A paged camera grid that never holds more live sessions than the viewer's
-// live budget. Cameras come from the host one page at a time (`query` or
+// A paged camera grid that streams every tile on screen. Cameras come from the host one page at a time (`query` or
 // `wallId`) or from a list the package already has (`cameras`). Every tile on
-// the page renders; only visible tiles inside the budget stream, and the rest
-// show posters or placeholders until scrolled into view or promoted by a click.
+// the page renders; tiles off screen show posters or placeholders until scrolled
+// into view. The package can cap its live tiles with `maxLive`, and an older host
+// caps them with `maxSessions`; a click then promotes a waiting tile.
 
 export function cameraGridColumns(count) {
   if (count <= 1) return 1
@@ -43,7 +43,7 @@ function useListPages(cameras, pageSize) {
   }
 }
 
-// Wires createLiveAdmission to the page's tiles, the budget and an
+// Wires createLiveAdmission to the page's tiles, the limit and an
 // IntersectionObserver. Without IntersectionObserver every tile counts as
 // visible. `tiles` must keep its identity while the page is unchanged.
 // Returns the live keys, whether the capacity is full, a stable ref callback
@@ -164,18 +164,14 @@ export function CameraGrid({
 }) {
   const api = useDashboardApi()
   const fromHost = (typeof query === "string" && query.trim() !== "") || (wallId != null && wallId !== "")
-  // A `cameras` list without `pageSize` keeps the 0.5 limit: at most nine tiles.
-  const listLimit = Math.floor(
-    Math.max(0, Math.min(maxTiles ?? api?.camera?.maxSessions ?? DEFAULT_MAX_CAMERA_TILES, DEFAULT_MAX_CAMERA_TILES))
-  )
+  // A `cameras` list without `pageSize` shows at most nine tiles per page.
+  const listLimit = Math.floor(Math.max(0, Math.min(maxTiles ?? DEFAULT_MAX_CAMERA_TILES, DEFAULT_MAX_CAMERA_TILES)))
   const size = positiveInteger(pageSize) ?? (fromHost ? DEFAULT_CAMERA_PAGE_SIZE : listLimit)
   const hostPage = useCameraSet({query, wallId, panelId, pageSize: size, enabled: fromHost})
   const listPage = useListPages(cameras, size)
   const page = fromHost ? hostPage : listPage
 
-  const budget = useCameraLiveBudget()
-  const cap = nonNegativeInteger(maxLive)
-  const limit = enabled ? Math.min(budget.limit, cap ?? budget.limit) : 0
+  const limit = enabled ? Math.min(hostSessionCap(api), nonNegativeInteger(maxLive) ?? Infinity) : 0
 
   // A list page is re-sliced on every render; the digest keeps `tiles` stable
   // until the page's cameras or their eligibility actually change. A camera
@@ -196,7 +192,7 @@ export function CameraGrid({
 
   const standby = (camera, key) => {
     if (live.has(key) || !cameraLiveEligible(camera) || limit === 0) return null
-    return full || refused.has(key) ? "budget" : "offscreen"
+    return full || refused.has(key) ? "waiting" : "offscreen"
   }
 
   const grid = React.createElement(
@@ -212,7 +208,7 @@ export function CameraGrid({
       },
       "data-camera-grid-count": page.cameras.length,
       "data-camera-grid-live": live.size,
-      "data-camera-grid-budget": limit,
+      "data-camera-grid-limit": Number.isFinite(limit) ? limit : undefined,
       "data-camera-grid-loading": page.loading ? "true" : undefined,
     },
     page.cameras.map((camera, index) => {

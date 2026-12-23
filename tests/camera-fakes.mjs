@@ -33,8 +33,8 @@ function stateful(extra = {}, initial = null) {
   }
 }
 
-// `cameras` backs resolveSet with numeric cursors; `budget` adds budget().
-export function fakeCameraApi({openError, cameras = [], budget, maxSessions = 9} = {}) {
+// `cameras` backs resolveSet with numeric cursors.
+export function fakeCameraApi({openError, cameras = [], maxSessions = Infinity} = {}) {
   const handles = []
   const views = []
   const setRequests = []
@@ -88,7 +88,6 @@ export function fakeCameraApi({openError, cameras = [], budget, maxSessions = 9}
     snapshot: view("snapshot"),
   }
 
-  if (budget !== undefined) api.budget = () => Promise.resolve({limit: budget})
   return api
 }
 

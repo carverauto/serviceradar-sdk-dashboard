@@ -1,6 +1,5 @@
 // `@carverauto/serviceradar-dashboard-sdk/camera`: live streams, camera sets,
-// the live budget, the budget-aware grid, and host-rendered walls, playback
-// and posters.
+// the paged grid, and host-rendered walls, playback and posters.
 
 export {
   CAMERA_STATES,
@@ -24,5 +23,5 @@ export {
   useCameraPlayback,
 } from "./camera-host.js"
 
-export {useCameraLiveBudget, useCameraSet} from "./camera-set.js"
+export {useCameraSet} from "./camera-set.js"
 export {CameraGrid, cameraGridColumns} from "./camera-grid.js"

@@ -147,10 +147,6 @@ export type DashboardAfterBuildHook = (context: DashboardBuildContext) => void |
 export interface DashboardHarnessCameraSpec {
   /** Size of the synthetic camera estate (default 60, at most 10000). */
   cameras?: number
-  /** The viewer's live budget (default 16). `null` models a host without `camera.budget()`. */
-  budget?: number | null
-  /** Live sessions the viewer holds in other tabs; opens past `budget - heldElsewhere` are refused with `live_budget_exhausted`. */
-  heldElsewhere?: number
 }
 
 /** Options for the `dashboard dev` harness mocks. */

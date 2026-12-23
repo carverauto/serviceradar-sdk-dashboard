@@ -61,7 +61,6 @@ test("controller maps host errors to tile states", () => {
   for (const [code, state] of [
     ["permission_denied", CAMERA_STATES.UNAUTHORIZED],
     ["session_limit", CAMERA_STATES.LIMITED],
-    ["live_budget_exhausted", CAMERA_STATES.LIMITED],
     ["capability_denied", CAMERA_STATES.UNAVAILABLE],
     ["something_else", CAMERA_STATES.FAILED],
   ]) {
@@ -74,7 +73,7 @@ test("controller maps host errors to tile states", () => {
 
 test("controller maps refusals the host reports after open to tile states", () => {
   for (const [reason, state] of [
-    ["live_budget_exhausted", CAMERA_STATES.LIMITED],
+    ["session_limit", CAMERA_STATES.LIMITED],
     ["camera_retired", CAMERA_STATES.REMOVED],
     ["relay_session_unavailable", CAMERA_STATES.FAILED],
   ]) {
