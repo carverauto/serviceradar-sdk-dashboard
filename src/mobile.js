@@ -47,7 +47,7 @@ function rename(options, names) {
 // Colours and sizes
 
 function colorLiteral(where, name, value) {
-  if (typeof value === "string") return value
+  if (typeof value === "string" && value !== "") return value
   if (!isObject(value) || value.by !== undefined) {
     throw new TypeError(`${where}: option "${name}" must be a colour name or {light, dark}`)
   }
@@ -115,6 +115,9 @@ export const dashboard = link("dashboard")
 function sheet(where, options) {
   if (options === undefined) return {}
   checkOptions(`${where}: sheet`, options, ["title", "fields", "link"], ["title"])
+  if (options.link !== undefined) {
+    checkOptions(`${where}: sheet link`, options.link, ["type", "field"], ["type", "field"])
+  }
   return {sheet: rename(options, {title: "title_field", fields: "fields", link: "link"})}
 }
 
@@ -206,11 +209,17 @@ const BINDINGS = {
   aggregate: "aggregate",
 }
 
-const DISPLAY = {label: "label", unit: "unit", caption: "caption", thresholds: "thresholds"}
+const DISPLAY = {label: "label", unit: "unit", caption: "caption"}
 
 const SOURCE_OPTIONS = ["frame", "where", "query"]
 
 function dataSource(where, options) {
+  for (const name of ["frame", "query"]) {
+    const value = options[name]
+    if (value !== undefined && (typeof value !== "string" || value === "")) {
+      throw new TypeError(`${where}: option "${name}" must be a non-empty string`)
+    }
+  }
   if ((options.frame === undefined) === (options.query === undefined)) {
     throw new TypeError(`${where}: needs exactly one of the options "frame" and "query"`)
   }
@@ -221,9 +230,14 @@ function dataSource(where, options) {
 }
 
 function tableColumn(where, column) {
-  if (typeof column === "string") return {field: column}
+  if (typeof column === "string" && column !== "") return {field: column}
   checkOptions(`${where}: columns`, column, ["field", "label", "path"], ["field"])
-  return {...column}
+  return rename(column, {field: "field", label: "label", path: "path"})
+}
+
+function threshold(where, item, index) {
+  checkOptions(`${where}: thresholds[${index}]`, item, ["value", "tone"], ["value", "tone"])
+  return {value: item.value, tone: item.tone}
 }
 
 function panel(helper, visualType, own) {
@@ -237,6 +251,12 @@ function panel(helper, visualType, own) {
     if (options.columns !== undefined) {
       checkList(where, "columns", options.columns)
       display.table_columns = options.columns.map((column) => tableColumn(where, column))
+    }
+    if (options.thresholds !== undefined) {
+      if (!Array.isArray(options.thresholds)) {
+        throw new TypeError(`${where}: option "thresholds" must be an array`)
+      }
+      display.thresholds = options.thresholds.map((item, index) => threshold(where, item, index))
     }
     return {
       title,
@@ -294,15 +314,23 @@ export function defineMobileView(options) {
   const where = "defineMobileView"
   checkOptions(where, options, ["variables", "defaultTimeRange", "panels"], ["panels"])
   checkList(where, "panels", options.panels)
+  let variables
   if (options.variables !== undefined) {
     if (!isObject(options.variables)) throw new TypeError(`${where}: option "variables" must be an object`)
+    variables = {}
     for (const [name, variable] of Object.entries(options.variables)) {
-      checkOptions(`${where}: variables.${name}`, variable, ["label", "type", "options", "default"])
+      const names = ["label", "type", "options", "default"]
+      checkOptions(`${where}: variables.${name}`, variable, names)
+      variables[name] = rename(variable, Object.fromEntries(names.map((key) => [key, key])))
     }
   }
   const view = {
     version: 1,
-    ...rename(options, {variables: "variables", defaultTimeRange: "default_time_range", panels: "panels"}),
+    ...rename({...options, variables}, {
+      variables: "variables",
+      defaultTimeRange: "default_time_range",
+      panels: "panels",
+    }),
   }
   checkData(view, "")
   return view

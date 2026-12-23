@@ -262,3 +262,47 @@ test("code and values JSON cannot hold are refused with their path", () => {
   throwsTypeError(view({...layerOptions, where: {region: undefined}}), "panels[0].layers[0].where.region")
   throwsTypeError(view({...layerOptions, radius: Number.NaN}), "panels[0].layers[0].radius", "NaN")
 })
+
+test("optional settings written as undefined in columns and variables stay out of the stored view", () => {
+  const cases = [
+    [
+      table("Hosts", {frame: "h", columns: [{field: "hostname", label: undefined, path: undefined}]}),
+      {title: "Hosts", visual_type: "table", frame: "h", display_config: {table_columns: [{field: "hostname"}]}},
+    ],
+  ]
+  for (const [panel, expected] of cases) assert.deepEqual(defineMobileView({panels: [panel]}).panels[0], expected)
+
+  const variables = {region: {label: "Region", type: undefined, options: undefined, default: undefined}}
+  const view = defineMobileView({variables, panels: [table("Hosts", {frame: "h"})]})
+  assert.deepEqual(view.variables, {region: {label: "Region"}})
+  assert.deepEqual(variables.region, {label: "Region", type: undefined, options: undefined, default: undefined})
+})
+
+test("empty, null or misshapen settings throw instead of being stored", () => {
+  const cases = [
+    [() => stat("Down", {frame: ""}), 'stat("Down")', '"frame"'],
+    [() => stat("Down", {frame: null}), 'stat("Down")', '"frame"'],
+    [() => stat("Down", {query: ""}), 'stat("Down")', '"query"'],
+    [() => stat("Down", {query: null}), 'stat("Down")', '"query"'],
+    [() => table("Hosts", {frame: "h", columns: [""]}), 'table("Hosts")', "columns"],
+    [() => scatter("s", {...layerOptions, color: ""}), 'scatter("s")', '"color"'],
+    [() => gauge("CPU", {frame: "cpu", value: "pct", thresholds: {value: 90, tone: "error"}}), '"thresholds"'],
+    [() => gauge("CPU", {frame: "cpu", value: "pct", thresholds: [{value: 90, color: "error"}]}), "thresholds[0]", '"color"'],
+    [() => gauge("CPU", {frame: "cpu", value: "pct", thresholds: [{value: 90}]}), "thresholds[0]", '"tone"'],
+    [() => availability("Up", {frame: "a", value: "v", thresholds: [{tone: "error"}]}), "thresholds[0]", '"value"'],
+    [() => scatter("s", {...layerOptions, sheet: {title: "name", link: {type: "device"}}}), "sheet link", '"field"'],
+    [() => scatter("s", {...layerOptions, sheet: {title: "name", link: {type: "device", field: "id", id: "x"}}}), "sheet link", '"id"'],
+  ]
+  for (const [run, ...parts] of cases) throwsTypeError(run, ...parts)
+})
+
+test("a threshold at 0 and an explicitly undefined source option are accepted", () => {
+  const panel = gauge("CPU", {frame: "cpu", query: undefined, value: "pct", thresholds: [{value: 0, tone: "success"}]})
+  assert.deepEqual(panel, {
+    title: "CPU",
+    visual_type: "gauge",
+    frame: "cpu",
+    data_binding: {value_field: "pct"},
+    display_config: {thresholds: [{value: 0, tone: "success"}]},
+  })
+})
