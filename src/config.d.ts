@@ -6,6 +6,8 @@
 
 import type {UserConfig as ViteUserConfig} from "vite"
 
+import type {MobileView} from "./mobile.js"
+
 export type DashboardEncoding = "json_rows" | "arrow_ipc" | string
 
 export interface DashboardFrameField {
@@ -97,6 +99,10 @@ export interface DashboardManifestSpec {
   renderer?: DashboardRendererManifestSpec
   settings_schema?: Record<string, unknown>
   /**
+   * Written by the CLI from `DashboardConfig.mobile`.
+   */
+  mobile_view?: MobileView
+  /**
    * Free-form metadata the host preserves but does not interpret.
    */
   metadata?: Record<string, unknown>
@@ -165,6 +171,15 @@ export interface DashboardConfig {
    * Renderer build options consumed by `serviceradar-cli dashboard build`.
    */
   renderer?: DashboardRendererSpec
+
+  /**
+   * The dashboard's mobile view: the result of `defineMobileView()`, or the
+   * project-relative path of a `.json` file (a dashboard exported from the web
+   * editor works) or of an `.mjs` module with the view as its default export.
+   * The CLI writes it to `manifest.mobile_view`; `dashboard build
+   * --no-mobile-view` leaves it out, for servers that do not know the key.
+   */
+  mobile?: MobileView | string
 
   /**
    * Sample data that ships alongside the renderer for harness use.

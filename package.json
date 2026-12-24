@@ -68,6 +68,10 @@
       "types": "./src/proxy.d.ts",
       "default": "./src/proxy.js"
     },
+    "./mobile": {
+      "types": "./src/mobile.d.ts",
+      "default": "./src/mobile.js"
+    },
     "./config": {
       "types": "./src/config.d.ts",
       "default": "./src/config.js"
