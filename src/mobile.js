@@ -232,6 +232,21 @@ const BINDINGS = {
 const DISPLAY = {label: "label", unit: "unit", caption: "caption"}
 
 const SOURCE_OPTIONS = ["frame", "where", "query"]
+const MAX_SECTION_LENGTH = 40
+const MAX_KPI_ITEMS = 12
+const MAX_SERIES = 6
+const THRESHOLD_DIRECTIONS = ["lower_is_better", "higher_is_better"]
+
+function sectionOption(where, value) {
+  if (value === undefined) return {}
+  if (typeof value !== "string" || value.trim() === "") {
+    throw new TypeError(`${where}: option "section" must be a non-empty string`)
+  }
+  if (value.length > MAX_SECTION_LENGTH) {
+    throw new TypeError(`${where}: option "section" must be at most ${MAX_SECTION_LENGTH} characters`)
+  }
+  return {section: value}
+}
 
 function dataSource(where, options) {
   for (const name of ["frame", "query"]) {
@@ -249,69 +264,177 @@ function dataSource(where, options) {
   return rename(options, {frame: "frame", where: "where", query: "srql_query"})
 }
 
+function threshold(where, item, index) {
+  const itemWhere = `${where}: thresholds[${index}]`
+  checkOptions(itemWhere, item, ["value", "tone", "label"], ["value", "tone"])
+  if (typeof item.value !== "number" || !Number.isFinite(item.value)) {
+    throw new TypeError(`${itemWhere}: option "value" must be a finite number`)
+  }
+  if (item.label !== undefined && (typeof item.label !== "string" || item.label === "")) {
+    throw new TypeError(`${itemWhere}: option "label" must be a non-empty string`)
+  }
+  return rename(item, {value: "value", tone: "tone", label: "label"})
+}
+
+function checkThresholdBand(where, band) {
+  checkOptions(where, band, ["direction", "warning", "critical"], ["warning", "critical"])
+  for (const name of ["warning", "critical"]) {
+    if (typeof band[name] !== "number" || !Number.isFinite(band[name])) {
+      throw new TypeError(`${where}: option "${name}" must be a finite number`)
+    }
+  }
+  if (band.direction !== undefined && !THRESHOLD_DIRECTIONS.includes(band.direction)) {
+    throw new TypeError(
+      `${where}: option "direction" must be one of ${THRESHOLD_DIRECTIONS.join(", ")}`,
+    )
+  }
+  return rename(band, {direction: "direction", warning: "warning", critical: "critical"})
+}
+
+export function thresholdBand(options) {
+  return checkThresholdBand("thresholdBand", options)
+}
+
+function thresholdsOption(where, value, allowBand = false) {
+  if (Array.isArray(value)) return value.map((item, index) => threshold(where, item, index))
+  if (allowBand && isObject(value)) return checkThresholdBand(`${where}: thresholds`, value)
+  const expected = allowBand ? "an array or a threshold band object" : "an array"
+  throw new TypeError(`${where}: option "thresholds" must be ${expected}`)
+}
+
 function tableColumn(where, column) {
   if (typeof column === "string" && column !== "") return {field: column}
-  checkOptions(`${where}: columns`, column, ["field", "label", "path"], ["field"])
-  return rename(column, {field: "field", label: "label", path: "path"})
+  checkOptions(`${where}: columns`, column, ["field", "label", "path", "unit", "thresholds"], ["field"])
+  if (typeof column.field !== "string" || column.field === "") {
+    throw new TypeError(`${where}: columns: option "field" must be a non-empty string`)
+  }
+  const stored = rename(column, {field: "field", label: "label", path: "path", unit: "unit"})
+  if (column.thresholds !== undefined) {
+    stored.thresholds = thresholdsOption(`${where}: columns`, column.thresholds, true)
+  }
+  return stored
 }
 
-function threshold(where, item, index) {
-  checkOptions(`${where}: thresholds[${index}]`, item, ["value", "tone"], ["value", "tone"])
-  return {value: item.value, tone: item.tone}
+function seriesEntry(where, entry, index) {
+  if (typeof entry === "string" && entry !== "") return {field: entry}
+  const entryWhere = `${where}: series[${index}]`
+  checkOptions(entryWhere, entry, ["field", "label"], ["field"])
+  if (typeof entry.field !== "string" || entry.field === "") {
+    throw new TypeError(`${entryWhere}: option "field" must be a non-empty string`)
+  }
+  return rename(entry, {field: "field", label: "label"})
 }
 
-function panel(helper, visualType, own) {
+function kpiItem(where, item, index) {
+  if (typeof item === "string" && item !== "") return {field: item}
+  const itemWhere = `${where}: items[${index}]`
+  checkOptions(itemWhere, item, ["field", "label", "unit", "aggregate", "caption", "thresholds"], ["field"])
+  if (typeof item.field !== "string" || item.field === "") {
+    throw new TypeError(`${itemWhere}: option "field" must be a non-empty string`)
+  }
+  const stored = rename(item, {
+    field: "field",
+    label: "label",
+    unit: "unit",
+    aggregate: "aggregate",
+    caption: "caption",
+  })
+  if (item.thresholds !== undefined) {
+    stored.thresholds = thresholdsOption(itemWhere, item.thresholds, true)
+  }
+  return stored
+}
+
+function panel(helper, visualType, own, {allowBandThresholds = false} = {}) {
   return (title, options) => {
     checkName(helper, "title", title)
     const where = `${helper}("${title}")`
-    checkOptions(where, options, [...SOURCE_OPTIONS, ...own, "caption"])
+    checkOptions(where, options, [...SOURCE_OPTIONS, ...own, "caption", "section"])
 
     const binding = rename(options, BINDINGS)
+    if (options.series !== undefined) {
+      if (options.value !== undefined) {
+        throw new TypeError(`${where}: cannot combine options "series" and "value"`)
+      }
+      checkList(where, "series", options.series)
+      if (options.series.length > MAX_SERIES) {
+        throw new TypeError(`${where}: option "series" must have at most ${MAX_SERIES} entries`)
+      }
+      binding.series_fields = options.series.map((entry, index) => seriesEntry(where, entry, index))
+    }
     const display = rename(options, DISPLAY)
     if (options.columns !== undefined) {
       checkList(where, "columns", options.columns)
       display.table_columns = options.columns.map((column) => tableColumn(where, column))
     }
     if (options.thresholds !== undefined) {
-      if (!Array.isArray(options.thresholds)) {
-        throw new TypeError(`${where}: option "thresholds" must be an array`)
-      }
-      display.thresholds = options.thresholds.map((item, index) => threshold(where, item, index))
+      display.thresholds = thresholdsOption(where, options.thresholds, allowBandThresholds)
     }
     return {
       title,
       visual_type: visualType,
       ...dataSource(where, options),
+      ...sectionOption(where, options.section),
+      ...sheet(where, options.sheet),
       ...(Object.keys(binding).length > 0 && {data_binding: binding}),
       ...(Object.keys(display).length > 0 && {display_config: display}),
     }
   }
 }
 
+const STAT = ["value", "aggregate", "label", "unit", "thresholds"]
 const RATIO = ["value", "numerator", "denominator", "labelField", "label", "unit", "thresholds"]
+const SERIES = ["time", "value", "series", "unit", "thresholds"]
+const CATEGORY = ["labelField", "value", "unit", "thresholds"]
 
-export const stat = panel("stat", "stat", ["value", "aggregate", "label", "unit"])
-export const count = panel("count", "count", ["value", "aggregate", "label", "unit"])
+export const stat = panel("stat", "stat", STAT, {allowBandThresholds: true})
+export const count = panel("count", "count", STAT, {allowBandThresholds: true})
 export const gauge = panel("gauge", "gauge", RATIO)
 export const availability = panel("availability", "availability", RATIO)
-export const lineChart = panel("lineChart", "line", ["time", "value", "unit"])
-export const areaChart = panel("areaChart", "area", ["time", "value", "unit"])
-export const barChart = panel("barChart", "bar", ["labelField", "value", "unit"])
-export const categoryChart = panel("categoryChart", "category", ["labelField", "value", "unit"])
+export const lineChart = panel("lineChart", "line", SERIES)
+export const areaChart = panel("areaChart", "area", SERIES)
+export const barChart = panel("barChart", "bar", CATEGORY, {allowBandThresholds: true})
+export const categoryChart = panel("categoryChart", "category", CATEGORY, {allowBandThresholds: true})
 export const statusList = panel("statusList", "status_list", ["labelField", "status", "value"])
 export const pivot = panel("pivot", "pivot", ["row", "column", "value", "aggregate"])
-export const table = panel("table", "table", ["columns"])
+export const table = panel("table", "table", ["columns", "sheet"])
+
+export function kpiGrid(title, options) {
+  checkName("kpiGrid", "title", title)
+  const where = `kpiGrid("${title}")`
+  checkOptions(where, options, [...SOURCE_OPTIONS, "items", "caption", "section"], ["items"])
+  checkList(where, "items", options.items)
+  if (options.items.length > MAX_KPI_ITEMS) {
+    throw new TypeError(`${where}: option "items" must have at most ${MAX_KPI_ITEMS} items`)
+  }
+  const display = {
+    ...rename(options, {caption: "caption"}),
+    kpi_items: options.items.map((item, index) => kpiItem(where, item, index)),
+  }
+  return {
+    title,
+    visual_type: "kpi_grid",
+    ...dataSource(where, options),
+    ...sectionOption(where, options.section),
+    display_config: display,
+  }
+}
 
 export function map(title, options) {
   checkName("map", "title", title)
   const where = `map("${title}")`
-  checkOptions(where, options, ["layers", "fit", "view"], ["layers"])
+  checkOptions(where, options, ["layers", "fit", "view", "section"], ["layers"])
   checkList(where, "layers", options.layers)
   if (options.view !== undefined) {
     const view = ["longitude", "latitude", "zoom"]
     checkOptions(`${where}: view`, options.view, view, view)
   }
-  return {title, visual_type: "map", ...rename(options, {layers: "layers", fit: "fit", view: "view"})}
+  return {
+    title,
+    visual_type: "map",
+    ...sectionOption(where, options.section),
+    ...rename(options, {layers: "layers", fit: "fit", view: "view"}),
+  }
 }
 
 // The view

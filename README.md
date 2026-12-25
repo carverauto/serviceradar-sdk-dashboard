@@ -1155,23 +1155,28 @@ same.
 
 | Helper | Options besides the common ones |
 | --- | --- |
-| `stat`, `count` | `value`, `aggregate`, `label`, `unit` |
+| `stat`, `count` | `value`, `aggregate`, `label`, `unit`, `thresholds` (array or band) |
+| `kpiGrid` | `items` (1 to 12 field names or `{field, label, unit, aggregate, caption, thresholds}`) |
 | `gauge`, `availability` | `numerator` and `denominator`, or `value` with `labelField`; `label`, `unit`, `thresholds` |
-| `lineChart`, `areaChart` | `time`, `value`, `unit` |
-| `barChart`, `categoryChart` | `labelField`, `value`, `unit` |
+| `lineChart`, `areaChart` | `time`, `value` or `series` (1 to 6), `unit`, `thresholds` |
+| `barChart`, `categoryChart` | `labelField`, `value`, `unit`, `thresholds` (array or band) |
 | `statusList` | `labelField`, `status`, `value` |
 | `pivot` | `row`, `column`, `value`, `aggregate` |
-| `table` | `columns` |
+| `table` | `columns` (field name or `{field, label, path, unit, thresholds}`), `sheet` |
 | `map` | `layers`, `fit`, `view` |
 | `scatter` | `position`, `color`, `radius`, `cluster` |
 | `text` | `position`, `text`, `size`, `color` |
 | `line`, `arc` | `sourcePosition`, `targetPosition`, `width`, `color` |
+| `thresholdBand` | `direction` (`lower_is_better` or `higher_is_better`), `warning`, `critical` |
 
-Every panel except `map` takes `caption` and either `frame` (with an optional
-`where`) or `query`, an SRQL query of its own. Every map layer takes `frame`,
-`where`, `minZoom`, `maxZoom` and `sheet`. In `label` you write text; `labelField`
-names a field. For panel settings without a helper option, such as a trend query,
-put the panel's JSON from an exported dashboard into `panels`.
+Every panel except `map` takes `caption`, `section` (max 40 characters) and
+either `frame` (with an optional `where`) or `query`, an SRQL query of its own.
+`map` also accepts `section`. Every map layer takes `frame`, `where`, `minZoom`,
+`maxZoom` and `sheet`. In `label` you write text; `labelField` names a field.
+Threshold arrays accept `{value, tone, label?}`; panels and items that support
+bands also accept `{direction?, warning, critical}` directly or via
+`thresholdBand()`. For panel settings without a helper option, such as a trend
+query, put the panel's JSON from an exported dashboard into `panels`.
 
 Limits: 24 panels, 6 layers per map, 20,000 points per layer.
 
