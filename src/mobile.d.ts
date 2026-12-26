@@ -101,6 +101,7 @@ export interface MobileMapView {
 export interface MobileMapPanel {
   title: string
   visual_type: "map"
+  section?: string
   layers: MobileLayer[]
   fit?: boolean
   view?: MobileMapView
@@ -119,14 +120,17 @@ export type MobilePanelType =
   | "category"
   | "status_list"
   | "pivot"
+  | "kpi_grid"
 
 /** Any panel but a map. It has either `frame` or `srql_query`. */
 export interface MobileDataPanel {
   title: string
   visual_type: MobilePanelType
+  section?: string
   frame?: string
   where?: MobileWhere
   srql_query?: string
+  sheet?: MobileSheet
   data_binding?: Record<string, unknown> | null
   display_config?: Record<string, unknown> | null
   visual_config?: Record<string, unknown> | null
@@ -245,6 +249,8 @@ export interface MobileMapOptions {
   /** Show all points when the map opens. On by default; `view` is only used when this is false. */
   fit?: boolean
   view?: MobileMapView
+  /** Optional section heading grouping adjacent panels (max 40 characters). */
+  section?: string
 }
 
 export declare function map(title: string, options: MobileMapOptions): MobileMapPanel
@@ -254,9 +260,28 @@ export type MobilePanelSource =
   | {frame: string; where?: MobileWhere; query?: undefined}
   | {query: string; frame?: undefined; where?: undefined}
 
-export type MobilePanelOptions<Own> = MobilePanelSource & Own & {caption?: string}
+export type MobilePanelOptions<Own> = MobilePanelSource & Own & {caption?: string; section?: string}
 
 export type MobileAggregate = "sum" | "avg" | "min" | "max" | "count"
+
+export type MobileThresholdDirection = "lower_is_better" | "higher_is_better"
+
+export interface MobileThresholdBand {
+  direction?: MobileThresholdDirection
+  warning: number
+  critical: number
+}
+
+export interface MobileThreshold {
+  /** The value or percentage from which `tone` applies. */
+  value: number
+  tone: "success" | "warning" | "error" | "info" | "primary"
+  label?: string
+}
+
+export type MobileThresholds = MobileThreshold[] | MobileThresholdBand
+
+export declare function thresholdBand(options: MobileThresholdBand): MobileThresholdBand
 
 export interface MobileStatOptions {
   value?: string
@@ -264,12 +289,7 @@ export interface MobileStatOptions {
   /** The text beside the number. Defaults to the panel's title. */
   label?: string
   unit?: string
-}
-
-export interface MobileThreshold {
-  /** The percentage from which `tone` applies. */
-  value: number
-  tone: "success" | "warning" | "error" | "info" | "primary"
+  thresholds?: MobileThresholds
 }
 
 export interface MobileRatioOptions {
@@ -283,16 +303,27 @@ export interface MobileRatioOptions {
   thresholds?: MobileThreshold[]
 }
 
-export interface MobileSeriesOptions {
-  time?: string
-  value?: string
-  unit?: string
+export interface MobileSeriesField {
+  field: string
+  label?: string
 }
+
+export type MobileSeriesEntry = string | MobileSeriesField
+
+export type MobileSeriesOptions = {
+  time?: string
+  unit?: string
+  thresholds?: MobileThreshold[]
+} & (
+  | {value?: string; series?: undefined}
+  | {series: MobileSeriesEntry[]; value?: undefined}
+)
 
 export interface MobileCategoryOptions {
   labelField?: string
   value?: string
   unit?: string
+  thresholds?: MobileThresholds
 }
 
 export interface MobileStatusListOptions {
@@ -314,11 +345,29 @@ export interface MobileTableColumn {
   label?: string
   /** A dotted path into a field that holds an object. */
   path?: string
+  unit?: string
+  thresholds?: MobileThresholds
 }
 
 export interface MobileTableOptions {
   /** Defaults to all fields. */
   columns?: Array<string | MobileTableColumn>
+  /** Row detail sheet opened on tap. */
+  sheet?: MobileSheetOptions
+}
+
+export interface MobileKpiItem {
+  field: string
+  label?: string
+  unit?: string
+  aggregate?: MobileAggregate
+  caption?: string
+  thresholds?: MobileThresholds
+}
+
+export interface MobileKpiGridOptions {
+  /** 1 to 12 KPI items. */
+  items: Array<string | MobileKpiItem>
 }
 
 export type MobilePanelHelper<Own> = (title: string, options: MobilePanelOptions<Own>) => MobileDataPanel
@@ -334,3 +383,4 @@ export declare const categoryChart: MobilePanelHelper<MobileCategoryOptions>
 export declare const statusList: MobilePanelHelper<MobileStatusListOptions>
 export declare const pivot: MobilePanelHelper<MobilePivotOptions>
 export declare const table: MobilePanelHelper<MobileTableOptions>
+export declare function kpiGrid(title: string, options: MobilePanelOptions<MobileKpiGridOptions>): MobileDataPanel
